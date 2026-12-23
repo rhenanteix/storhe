@@ -359,9 +359,28 @@ export interface IdMapEntry {
   strategy: string;
 }
 
+/** Identidade declarada da loja (linguagem .rhe: bloco `store`). */
+export interface IrStore {
+  name: string;
+  currency: string;
+  locale: string;
+}
+
+/** Redirect declarado (linguagem .rhe: `redirect "/a" -> "/b" 301`). */
+export interface IrRedirect {
+  from: string;
+  to: string;
+  status: number;
+  note?: string;
+}
+
 export interface StoreIrV1 {
   version: typeof STORE_IR_V1_VERSION;
   generatedAt: string;
+  /** Presente quando declarado na linguagem .rhe; leitores não o preenchem. */
+  store?: IrStore;
+  /** Redirects declarados por humano; geradores mesclam com os heurísticos. */
+  redirects?: IrRedirect[];
   source: {
     projectName: string;
     languages: string[];
@@ -571,6 +590,32 @@ export function validateStoreIrV1(ir: StoreIrV1): IrValidation {
       }
     };
     scanKeys("data", data);
+  }
+
+  if (ir.store) {
+    if (!ir.store.name.trim()) errors.push("Loja declarada sem nome.");
+    if (!/^[A-Z]{3}$/.test(ir.store.currency)) {
+      errors.push(`Moeda da loja inválida: ${ir.store.currency} (esperado código ISO de 3 letras, ex.: BRL).`);
+    }
+    if (!/^[a-z]{2}-[A-Z]{2}$/.test(ir.store.locale)) {
+      errors.push(`Locale da loja inválido: ${ir.store.locale} (esperado ex.: pt-BR).`);
+    }
+  }
+  const redirectFroms = new Set<string>();
+  for (const redirect of ir.redirects ?? []) {
+    if (!redirect.from.startsWith("/") || !redirect.to.startsWith("/")) {
+      errors.push(`Redirect deve usar caminhos absolutos: ${redirect.from} -> ${redirect.to}.`);
+    }
+    if (redirect.from === redirect.to) {
+      errors.push(`Redirect para si mesmo: ${redirect.from}.`);
+    }
+    if (redirectFroms.has(redirect.from)) {
+      errors.push(`Redirect duplicado para ${redirect.from}.`);
+    }
+    redirectFroms.add(redirect.from);
+    if (![301, 302, 307, 308].includes(redirect.status)) {
+      errors.push(`Status de redirect inválido: ${redirect.status} (use 301, 302, 307 ou 308).`);
+    }
   }
 
   for (const question of ir.questions) {

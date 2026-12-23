@@ -1,6 +1,7 @@
 import type { Artifact } from "../types";
 import { maskEmail } from "../readers/mysql-dump";
 import type { IrPage, IrSection, StoreIrV1 } from "../store-ir-v1";
+import { decompileToRhe } from "../rhe/decompile";
 import { mapStorefrontPath, toCsv } from "./shared";
 
 /**
@@ -212,6 +213,17 @@ function renderTokens(ir: StoreIrV1): { ts: string; css: string } {
 function buildRedirects(ir: StoreIrV1): Array<{ from: string; to: string; type: 301; note: string }> {
   const redirects: Array<{ from: string; to: string; type: 301; note: string }> = [];
   const seen = new Set<string>();
+  // Redirect declarado por humano na linguagem .rhe vence a heurística.
+  for (const declared of ir.redirects ?? []) {
+    if (declared.from === declared.to || seen.has(declared.from)) continue;
+    seen.add(declared.from);
+    redirects.push({
+      from: declared.from,
+      to: declared.to,
+      type: 301,
+      note: declared.note ?? "Redirect declarado na linguagem .rhe.",
+    });
+  }
   const add = (from: string, to: string, note: string): void => {
     if (from === to || seen.has(from)) return;
     seen.add(from);
@@ -632,6 +644,13 @@ export function generateFastStore(ir: StoreIrV1): Artifact[] {
     contentType: "text/markdown",
     description: "Relatório de paridade inicial: o que conferir, divergências e perguntas.",
     content: renderParityReport(ir),
+  });
+  artifacts.push({
+    filename: "loja.rhe",
+    contentType: "text/plain",
+    description:
+      "A loja na linguagem .rhe: especificação legível e editável da Store IR (sem dados de clientes/pedidos). Edite e recompile com: storhe compile loja.rhe",
+    content: decompileToRhe(ir, { includeData: false }),
   });
   artifacts.push({
     filename: "store-ir-v1.json",

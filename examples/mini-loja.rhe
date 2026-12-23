@@ -1,0 +1,256 @@
+# Mini Loja descrita na linguagem .rhe
+#
+# A .rhe é a forma legível e editável da Store IR: declarativa, sem loops
+# nem funções. Este arquivo descreve a mesma loja da fixture Laravel
+# (fixtures/mini-loja-laravel) e compila para uma Store IR v1 válida:
+#
+#   storhe check examples/mini-loja.rhe
+#   storhe compile examples/mini-loja.rhe --out store-ir.json
+#
+# Comentários começam com #. Evidência e confiança são anotações: de onde a
+# conclusão veio (arquivo:linha da loja de origem) e o quanto o motor confia
+# nela. Sem evidência declarada, vale a linha deste arquivo.
+
+rhe 1
+
+store "Mini Loja" {
+  currency BRL
+  locale pt-BR
+}
+
+# ---------------------------------------------------------------- regras
+# Regra é intenção: when (condição tipada) -> then (efeito). Os campos que
+# uma condição pode ler são conhecidos e tipados (cart.subtotal é dinheiro,
+# customer.group é texto, coupon.applied é booleano...).
+
+rule desconto_acima_de_199 {
+  kind discount
+  title "Desconto de 10% em compras a partir de R$ 199"
+  when cart.subtotal >= 199.00
+  then discount 10%
+  vtex "Promoção nativa VTEX (percentual por valor do carrinho)"
+  confidence 0.9
+  evidence "app/Services/DescontoService.php:11" "Limiar R$ 199 com fator 0.10"
+}
+
+rule frete_gratis {
+  kind shipping
+  title "Frete grátis em compras a partir de R$ 299"
+  when cart.subtotal >= 299.00
+  then shipping = 0
+  vtex "Logística VTEX + promoção de frete grátis"
+  confidence 0.9
+  evidence "app/Services/FreteService.php:10" "Retorna frete 0 a partir de R$ 299"
+}
+
+rule cupom {
+  kind coupon
+  title "Cupom de desconto aplicado sobre o total"
+  when coupon.applied
+  then discount percent 10
+  vtex "Cupom/promoção nativa VTEX; códigos ativos recriados"
+  confidence 0.75
+  evidence "app/Services/DescontoService.php:7" "Uso de cupom no cálculo de desconto"
+}
+
+rule tabela_de_frete {
+  kind shipping
+  title "Frete pela tabela própria (CEP e peso)"
+  # Condição que a linguagem não expressa como comparação vira condition-type
+  # nomeado, com a descrição humana ao lado — nunca um chute silencioso.
+  condition-type cep_and_weight
+  condition "CEP de destino e peso do pedido"
+  effect-type shipping_price
+  effect "Valor de frete pela tabela/fórmula própria da loja"
+  vtex "App de shipping VTEX IO ou tabela de transportadora"
+  confidence 0.7
+  evidence "app/Services/FreteService.php:14" "Método calcular(cep, peso) de frete"
+}
+
+rule fidelidade_pontos {
+  kind loyalty
+  title "Fidelidade: 1 ponto a cada R$ 10 em compras"
+  when order.total > 0
+  then points 1 per 10.00
+  vtex "App VTEX IO ou app de mercado de fidelidade; saldos migram como dado"
+  confidence 0.85
+  evidence "app/Services/FidelidadeService.php:10" "floor(total / 10) em serviço de fidelidade"
+}
+
+rule fidelidade_cashback {
+  kind loyalty
+  title "Cashback de 5% do total da compra"
+  when order.total > 0
+  then cashback 5%
+  vtex "App VTEX IO ou app de mercado de fidelidade; saldos migram como dado"
+  confidence 0.85
+  evidence "app/Services/FidelidadeService.php:13" "Cashback com fator 0.05"
+}
+
+rule meios_de_pagamento {
+  kind payment
+  title "Meios de pagamento aceitos: pix, boleto, cartao"
+  condition-type checkout
+  condition "Cliente finaliza a compra"
+  then payment [pix, boleto, cartao]
+  vtex "Pagamentos VTEX (gateways e antifraude configurados na conta)"
+  confidence 0.8
+  evidence "app/Services/PagamentoMercadoPagoService.php:1" "Service com nome de Mercado Pago"
+}
+
+# ---------------------------------------------------------------- páginas
+# Página tem tipo, URL e seções classificadas pelo destino que merecem:
+# native (a plataforma já tem), generated-section, custom-component,
+# content (vai para o CMS) ou discard (checkout/admin próprios).
+
+page home "/" {
+  type home
+  view "home"
+  title "Mini Loja — ofertas da semana"
+  meta "Mini Loja: destaques da semana com frete grátis acima de R$ 299."
+  h1 "Ofertas da semana"
+  class generated-section
+
+  section hero {
+    kind hero
+    class generated-section
+    headings ["Ofertas da semana"]
+    texts ["Frete grátis acima de R$ 299"]
+  }
+
+  section destaques {
+    kind product-shelf
+    class native
+    rationale "Vitrine de produtos é nativa no FastStore."
+    interaction add-to-cart {
+      description "Adicionar produto ao carrinho"
+      fields [produto_id]
+    }
+  }
+
+  section newsletter {
+    kind newsletter
+    class content
+    interaction newsletter {
+      description "Assinatura de newsletter"
+      action "/newsletter"
+      method POST
+      fields [email]
+    }
+  }
+}
+
+page produtos "/produtos" {
+  type plp
+  view "produtos.index"
+  title "Produtos — Mini Loja"
+  meta "Catálogo completo da Mini Loja com filtros por categoria e preço."
+  class generated-section
+
+  section filtros {
+    kind filters
+    class native
+    interaction filter {
+      description "Filtrar por categoria e faixa de preço"
+      fields [categoria, preco_min, preco_max]
+    }
+  }
+
+  section grade {
+    kind product-grid
+    class native
+  }
+}
+
+page produto "/produtos/{slug}" {
+  type pdp
+  view "produtos.show"
+  title "Produto — Mini Loja"
+  class generated-section
+
+  section detalhe {
+    kind product-detail
+    class native
+    interaction variation {
+      description "Escolher tamanho/cor"
+      fields [variacao]
+    }
+    interaction shipping-calculator {
+      description "Calcular frete por CEP"
+      fields [cep]
+    }
+  }
+}
+
+page sobre "/sobre" {
+  type content
+  view "sobre"
+  title "Sobre a Mini Loja"
+  class content
+
+  section texto {
+    kind rich-text
+    class content
+    headings ["Nossa história"]
+  }
+}
+
+page checkout "/checkout" {
+  type checkout
+  view "checkout.index"
+  class discard
+  rationale "Checkout próprio descartado: a VTEX já tem o dela."
+}
+
+# ---------------------------------------------------------------- visual
+
+tokens {
+  color cor-primaria "#14532d"
+  color cor-secundaria "#f59e0b"
+  color cor-fundo "#fffaf0"
+  color cor-texto "#1f2937"
+  font fonte-principal "\"Inter\", Arial, sans-serif"
+  radius raio-borda "12px"
+  spacing espacamento-secao "48px"
+  breakpoint 768
+  breakpoint 1200
+  css "--cor-primaria" "#14532d"
+  evidence "resources/css/app.css:2" "Variável CSS --cor-primaria"
+}
+
+# ---------------------------------------------------------------- integrações
+# Só nomes de chave de config — valor de segredo nunca entra na linguagem.
+
+integration mercado_pago {
+  name "Mercado Pago"
+  category payment
+  config [mercadopago]
+  confidence 0.85
+  evidence "config/services.php:5" "Chave de config 'mercadopago' (valor não lido)"
+}
+
+integration correios {
+  name "Correios"
+  category shipping
+  config [correios]
+  confidence 0.85
+  evidence "config/services.php:6" "Chave de config 'correios' (valor não lido)"
+}
+
+# ---------------------------------------------------------------- URLs
+
+redirect "/produto-antigo" -> "/produtos" 301 {
+  note "URL legada da vitrine antiga; revisar slug a slug antes de publicar."
+}
+redirect "/loja" -> "/" 301
+
+# ---------------------------------------------------------------- perguntas
+# O que o motor não decide sozinho vira pergunta, com o porquê.
+
+question relatorio_custom {
+  topic "code:relatoriocustomservice"
+  ask "O service RelatorioCustomService não tem regra/integração reconhecida. O que ele faz e qual é o destino dele na VTEX?"
+  reason "Lógica customizada sem sinal legível por heurística textual."
+  confidence 0.4
+  evidence "app/Services/RelatorioCustomService.php:4" "Service Laravel"
+}

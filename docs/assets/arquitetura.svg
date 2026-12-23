@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Arquitetura do motor de migração Sto rhe: leitores de origem, Store IR no meio, geradores de destino">
+<rect x="0" y="0" width="1200" height="900" rx="0" fill="#fffaf5" stroke="#fffaf5" stroke-width="1.5"/>
+<text x="40" y="52" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="30" font-weight="700" fill="#1f2937">Sto<tspan font-weight="900" fill="#6d28d9">rhe</tspan> — arquitetura do motor</text>
+<text x="40" y="82" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#6b7280" text-anchor="start" >Leitores traduzem a loja para a Store IR; geradores geram a partir dela. Uma representação, muitos leitores, muitos geradores.</text>
+<text x="40" y="122" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#6d28d9" text-anchor="start" letter-spacing="1.5">ORIGEM · LEITORES</text>
+<text x="455" y="122" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#6d28d9" text-anchor="start" letter-spacing="1.5">STORE IR · O MEIO</text>
+<text x="810" y="122" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#6d28d9" text-anchor="start" letter-spacing="1.5">DESTINO · GERADORES</text>
+<rect x="40" y="140" width="350" height="470" rx="14" fill="#ffffff" stroke="#e5e0d8" stroke-width="1.5"/>
+<text x="64" y="176" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="start" >Backend e regras</text>
+<circle cx="64" cy="201" r="5" fill="#0f766e"/>
+<text x="80" y="206" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >PHP — Laravel</text>
+<circle cx="64" cy="226" r="5" fill="#9ca3af"/>
+<text x="80" y="231" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >PHP — Symfony · WooCommerce</text>
+<circle cx="64" cy="251" r="5" fill="#9ca3af"/>
+<text x="80" y="256" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >PHP — Magento</text>
+<circle cx="64" cy="276" r="5" fill="#9ca3af"/>
+<text x="80" y="281" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >JS/TypeScript — Node · NestJS · Next API</text>
+<circle cx="64" cy="301" r="5" fill="#9ca3af"/>
+<text x="80" y="306" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >Python — Django · Saleor</text>
+<circle cx="64" cy="326" r="5" fill="#9ca3af"/>
+<text x="80" y="331" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >Ruby — Rails · Spree</text>
+<circle cx="64" cy="351" r="5" fill="#9ca3af"/>
+<text x="80" y="356" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >Java — Spring · C# — .NET · Go</text>
+<text x="64" y="393" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="start" >Frontend e vitrine</text>
+<circle cx="64" cy="418" r="5" fill="#0f766e"/>
+<text x="80" y="423" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >Blade</text>
+<circle cx="64" cy="443" r="5" fill="#0f766e"/>
+<text x="80" y="448" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >React / Next</text>
+<circle cx="64" cy="468" r="5" fill="#0f766e"/>
+<text x="80" y="473" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >Vue / Nuxt</text>
+<circle cx="64" cy="493" r="5" fill="#0f766e"/>
+<text x="80" y="498" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >Angular</text>
+<text x="64" y="535" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="start" >Dados</text>
+<circle cx="64" cy="560" r="5" fill="#0f766e"/>
+<text x="80" y="565" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >MySQL — dump com valores reais</text>
+<circle cx="64" cy="585" r="5" fill="#9ca3af"/>
+<text x="80" y="590" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start" >Postgres · MongoDB · APIs · ERP</text>
+<rect x="455" y="140" width="290" height="470" rx="14" fill="#f5f0ff" stroke="#6d28d9" stroke-width="2.5"/>
+<text x="600" y="182" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="26" font-weight="800" fill="#6d28d9" text-anchor="middle" >Store IR</text>
+<text x="600" y="208" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#6b7280" text-anchor="middle" >representação única da loja</text>
+<rect x="480" y="232" width="240" height="92" rx="12" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
+<circle cx="502" cy="259" r="5" fill="#d97706"/>
+<text x="518" y="264" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#1f2937" text-anchor="start" >loja.rhe</text>
+<text x="600" y="290" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="middle" >legível e editável por humano</text>
+<text x="600" y="310" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="middle" >regras · páginas · tokens · redirects</text>
+<text x="600" y="352" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#6d28d9" text-anchor="middle" >⇅  compila / descompila</text>
+<rect x="480" y="372" width="240" height="92" rx="12" fill="#ffffff" stroke="#6d28d9" stroke-width="2"/>
+<circle cx="502" cy="399" r="5" fill="#0f766e"/>
+<text x="518" y="404" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#1f2937" text-anchor="start" >Store IR JSON</text>
+<text x="600" y="430" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="middle" >validada automaticamente</text>
+<text x="600" y="450" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="middle" >evidência arquivo:linha + confiança</text>
+<rect x="480" y="492" width="240" height="88" rx="12" fill="#ffffff" stroke="#e5e0d8" stroke-width="1.5"/>
+<text x="600" y="524" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#1f2937" text-anchor="middle" >Revisão humana</text>
+<text x="600" y="548" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="middle" >incerteza vira pergunta,</text>
+<text x="600" y="568" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="middle" >nunca chute silencioso</text>
+<rect x="810" y="140" width="350" height="470" rx="14" fill="#ffffff" stroke="#e5e0d8" stroke-width="1.5"/>
+<text x="834" y="176" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="start" >Plataformas de destino</text>
+<circle cx="834" cy="203" r="5" fill="#0f766e"/>
+<text x="850" y="208" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#1f2937" text-anchor="start" >VTEX / FastStore</text>
+<text x="866" y="231" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="start" >vitrine React que compila e renderiza</text>
+<circle cx="834" cy="262" r="5" fill="#0f766e"/>
+<text x="850" y="267" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#1f2937" text-anchor="start" >Importador VTEX executável</text>
+<text x="866" y="290" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="start" >idempotente e retomável (mock provado)</text>
+<circle cx="834" cy="321" r="5" fill="#0f766e"/>
+<text x="850" y="326" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#1f2937" text-anchor="start" >Shopify</text>
+<text x="866" y="349" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="start" >CSV de produtos, redirects, seção Liquid</text>
+<circle cx="834" cy="380" r="5" fill="#0f766e"/>
+<text x="850" y="385" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#1f2937" text-anchor="start" >VTEX IO</text>
+<text x="866" y="408" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="start" >manifest e interfaces de storefront</text>
+<circle cx="834" cy="439" r="5" fill="#9ca3af"/>
+<text x="850" y="444" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#1f2937" text-anchor="start" >WooCommerce · Magento</text>
+<text x="866" y="467" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="start" >geradores desenhados na arquitetura</text>
+<circle cx="834" cy="498" r="5" fill="#9ca3af"/>
+<text x="850" y="503" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#1f2937" text-anchor="start" >Nuvemshop</text>
+<text x="866" y="526" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#6b7280" text-anchor="start" >gerador desenhado na arquitetura</text>
+<line x1="398" y1="375" x2="437" y2="375" stroke="#6d28d9" stroke-width="3"/><path d="M 435 368 L 447 375 L 435 382 Z" fill="#6d28d9"/>
+<line x1="753" y1="375" x2="792" y2="375" stroke="#6d28d9" stroke-width="3"/><path d="M 790 368 L 802 375 L 790 382 Z" fill="#6d28d9"/>
+<rect x="40" y="640" width="1120" height="92" rx="14" fill="#ffffff" stroke="#e5e0d8" stroke-width="1.5"/>
+<text x="64" y="676" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="start" >Paridade provada antes da virada</text>
+<circle cx="64" cy="703" r="5" fill="#0f766e"/>
+<text x="80" y="708" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >dry-run de importação</text>
+<circle cx="265.6" cy="703" r="5" fill="#0f766e"/>
+<text x="281.6" y="708" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >redirects p/ revisão</text>
+<circle cx="459.6" cy="703" r="5" fill="#9ca3af"/>
+<text x="475.6" y="708" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >reconciliação origem × destino</text>
+<circle cx="729.6" cy="703" r="5" fill="#9ca3af"/>
+<text x="745.6" y="708" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >replay de pedidos</text>
+<circle cx="900.8" cy="703" r="5" fill="#9ca3af"/>
+<text x="916.8" y="708" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >ensaio e rollback</text>
+<rect x="40" y="748" width="1120" height="92" rx="14" fill="#ffffff" stroke="#e5e0d8" stroke-width="1.5"/>
+<text x="64" y="784" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="start" >Casca de produto</text>
+<circle cx="64" cy="811" r="5" fill="#0f766e"/>
+<text x="80" y="816" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >CLI + API local</text>
+<circle cx="220.0" cy="811" r="5" fill="#9ca3af"/>
+<text x="236.0" y="816" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >autenticação</text>
+<circle cx="353.2" cy="811" r="5" fill="#9ca3af"/>
+<text x="369.2" y="816" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >fila de jobs</text>
+<circle cx="486.4" cy="811" r="5" fill="#9ca3af"/>
+<text x="502.4" y="816" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >sandbox de leitura</text>
+<circle cx="665.1999999999999" cy="811" r="5" fill="#9ca3af"/>
+<text x="681.1999999999999" y="816" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" fill="#1f2937" text-anchor="start" >cobrança por migração</text>
+<circle cx="40" cy="873" r="5" fill="#0f766e"/>
+<text x="56" y="878" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2937" text-anchor="start" >construído e provado por teste</text>
+<circle cx="309.0" cy="873" r="5" fill="#d97706"/>
+<text x="325.0" y="878" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2937" text-anchor="start" >em construção</text>
+<circle cx="453.9" cy="873" r="5" fill="#9ca3af"/>
+<text x="469.9" y="878" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2937" text-anchor="start" >desenhado na arquitetura, ainda não construído</text>
+</svg>

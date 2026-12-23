@@ -12,7 +12,7 @@
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-6d28d9">
   <img alt="Node 20 ou superior" src="https://img.shields.io/badge/Node-%E2%89%A520-1e1b4b">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-2563eb">
-  <img alt="40 testes" src="https://img.shields.io/badge/testes-40%2F40-0f766e">
+  <img alt="48 testes" src="https://img.shields.io/badge/testes-48%2F48-0f766e">
 </p>
 
 A Sto**rhe** é um **motor de migração de ecommerce**. Ela lê uma loja sob
@@ -101,6 +101,29 @@ humana. Ela é validada automaticamente: seção órfã, regra sem evidência ou
 confiança baixa sem pergunta reprovam a geração antes de qualquer artefato
 nascer errado.
 
+E a Store IR tem forma legível: a **linguagem `.rhe`**, declarativa como
+Terraform ou schema do Prisma, com extensão própria. A mesma regra acima,
+escrita para humano revisar e editar:
+
+```rhe
+rule frete_gratis {
+  kind shipping
+  when cart.subtotal >= 299.00
+  then shipping = 0
+  confidence 0.9
+  evidence "app/Services/FreteService.php:10" "Retorna frete 0 a partir de R$ 299"
+}
+```
+
+Toda análise emite o `loja.rhe` da loja; o compilador transforma `.rhe` em
+Store IR JSON com checagem de tipos nas condições e erros em português com
+linha e coluna, e qualquer IR descompila de volta para `.rhe` canônico —
+ida e volta idêntica, provada por teste. Sem loops nem funções por desenho:
+a loja se descreve, quem executa é o motor. Sintaxe completa em
+[`docs/linguagem-rhe.md`](docs/linguagem-rhe.md), exemplo comentado em
+[`examples/mini-loja.rhe`](examples/mini-loja.rhe) e highlight para VS Code
+em [`editors/vscode/`](editors/vscode/).
+
 ## O que ela entrega
 
 Rodando sobre um projeto Laravel com vitrine Blade — ou com vitrine
@@ -149,7 +172,7 @@ React/Next, Vue/Nuxt ou Angular — a Sto**rhe** produz:
 
 Na loja de exemplo que acompanha o repositório, a leitura encontra 15 rotas,
 6 models, 7 tabelas, 7 regras de negócio como intenção, 6 páginas e 23
-seções de vitrine, e gera 24 artefatos de destino — com 1 pergunta para
+seções de vitrine, e gera 25 artefatos de destino — com 1 pergunta para
 humano, exatamente onde a loja guarda uma decisão que código nenhum deveria
 tomar sozinho. Com o dump de exemplo, entram 3 categorias, 6 produtos,
 8 SKUs, 3 clientes, 4 pedidos com 7 itens e 2 cupons; a importação contra o
@@ -191,6 +214,11 @@ VTEX_ACCOUNT=minha-loja VTEX_APP_KEY=... VTEX_APP_TOKEN=... \
 # Prova de que o FastStore gerado compila
 npm run verify:faststore
 
+# Linguagem .rhe: validar, compilar para IR e descompilar de volta
+npm run cli -- check examples/mini-loja.rhe
+npm run cli -- compile examples/mini-loja.rhe --out store-ir.json
+npm run cli -- decompile demo-output-faststore/store-ir-v1.json --out loja.rhe
+
 # Outros destinos
 npm run cli -- analyze /caminho/do/projeto --target shopify --out saida-shopify
 npm run cli -- analyze /caminho/do/projeto --target vtex --out saida-vtex
@@ -205,6 +233,14 @@ para o dump MySQL local e a resposta traz a Store IR já com os dados.
 
 ## Arquitetura
 
+![Arquitetura do motor: leitores de origem, Store IR no meio com a linguagem .rhe, geradores de destino](docs/assets/arquitetura.svg)
+
+O desenho é a arquitetura do motor, com o estado de cada peça dito na
+legenda: verde é construído e provado por teste, âmbar está em construção e
+cinza é desenho da arquitetura ainda não construído — os leitores de
+backend além de Laravel/PHP, por exemplo, entram pelo mesmo contrato de
+leitor quando existirem, sem mudar o meio.
+
 ```text
 src/
   readers/
@@ -218,6 +254,7 @@ src/
     mysql-dump.ts   dump MySQL: parser, mapeamento, máscaras de PII
     registry.ts     registro plugável de leitores
   store-ir-v1.ts    modelo intermediário e validação
+  rhe/              linguagem .rhe: lexer, parser, compilador, descompilador
   analyzer.ts       inventário da loja de origem
   classifier.ts     destino de cada item encontrado
   generators/
@@ -269,8 +306,11 @@ Vue/Nuxt e Angular com evidência, ambiguidade virando pergunta e segredo de
 o mapeamento ambíguo virando pergunta, senha/hash fora de qualquer artefato,
 o importador idempotente e retomável contra o mock, a recusa de execução
 real sem credencial de ambiente, o FastStore gerado compilando e
-renderizando produto real, os geradores Shopify e VTEX, redirects, a API e
-a garantia de que segredo de `.env` não vaza. **40/40 testes verdes.**
+renderizando produto real, os geradores Shopify e VTEX, redirects, a API,
+a garantia de que segredo de `.env` não vaza e a linguagem `.rhe` —
+exemplo compilando, ida e volta idêntica sobre a IR analisada com dados,
+erros de sintaxe e tipos com linha:coluna e os comandos
+compile/decompile/check. **48/48 testes verdes.**
 
 ## Licença
 

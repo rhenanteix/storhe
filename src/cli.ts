@@ -12,6 +12,7 @@ import {
   type ImportState,
   type VtexTransport,
 } from "./importers/vtex";
+import { checkRhe, compileRhe, decompileToRhe } from "./rhe";
 import { startServer } from "./server";
 import type { StoreIrV1 } from "./store-ir-v1";
 import type { Target } from "./types";
@@ -21,7 +22,14 @@ import type { Target } from "./types";
  *   analyze <pasta> --target shopify|vtex|faststore [--dump dump.sql] [--out pasta]
  *   import --target vtex --ir store-ir-v1.json [--state estado.json]
  *          [--report relatorio.md] [--dry-run | --execute [--mock]]
+ *   compile loja.rhe [--out store-ir.json]
+ *   decompile store-ir-v1.json [--out loja.rhe]
+ *   check loja.rhe
  *   serve [--port 3333]
+ *
+ * A linguagem .rhe é a forma legível/editável da Store IR: compile gera a
+ * IR JSON, decompile faz o caminho de volta, check só valida. A análise
+ * faststore emite loja.rhe junto dos artefatos (sem dados de clientes).
  *
  * --target faststore roda a fatia Laravel+Blade → VTEX/FastStore; com --dump
  * a Store IR ganha os dados reais do banco (senha/hash descartados).
@@ -36,6 +44,9 @@ function usage(): void {
       "Uso:",
       "  node dist/src/cli.js analyze <pasta-do-projeto> --target shopify|vtex|faststore [--dump dump.sql] [--out pasta-de-saida]",
       "  node dist/src/cli.js import --target vtex --ir store-ir-v1.json [--state estado.json] [--report relatorio.md] [--dry-run | --execute [--mock]]",
+      "  node dist/src/cli.js compile loja.rhe [--out store-ir.json]",
+      "  node dist/src/cli.js decompile store-ir-v1.json [--out loja.rhe]",
+      "  node dist/src/cli.js check loja.rhe",
       "  node dist/src/cli.js serve [--port 3333]",
       "",
       "Exemplo (demo): npm run demo",
@@ -214,6 +225,77 @@ async function runImport(args: string[]): Promise<number> {
   return report.status === "interrompido" ? 1 : 0;
 }
 
+function readRheFile(path: string | undefined, command: string): string | null {
+  if (!path || path.startsWith("--")) {
+    console.error(`Informe o arquivo .rhe: ${command} loja.rhe`);
+    return null;
+  }
+  if (!existsSync(path) || !statSync(path).isFile()) {
+    console.error(`Arquivo não encontrado: ${path}`);
+    return null;
+  }
+  return readFileSync(path, "utf8");
+}
+
+function runCompile(args: string[]): number {
+  const path = args[0];
+  const source = readRheFile(path, "compile");
+  if (source === null || !path) return 1;
+  const ir = compileRhe(source, { sourceName: path.split("/").pop() ?? "loja.rhe" });
+  const out = argValue(args, "--out");
+  const json = JSON.stringify(ir, null, 2) + "\n";
+  if (out) {
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, json);
+    console.log(
+      `Compilado ${path} → ${out} | ${ir.rules.length} regras, ${ir.presentation.pages.length} páginas, ` +
+        `${ir.presentation.sections.length} seções, ${(ir.redirects ?? []).length} redirects | IR ${ir.version} válida`,
+    );
+  } else {
+    console.log(json);
+  }
+  return 0;
+}
+
+function runDecompile(args: string[]): number {
+  const path = args[0];
+  if (!path || path.startsWith("--") || !existsSync(path)) {
+    console.error("Informe a IR JSON: decompile store-ir-v1.json [--out loja.rhe]");
+    return 1;
+  }
+  const ir = JSON.parse(readFileSync(path, "utf8")) as StoreIrV1;
+  if (ir.version !== "store-ir/v1") {
+    console.error(`Arquivo não é uma Store IR v1 (version=${String(ir.version)}).`);
+    return 1;
+  }
+  const rhe = decompileToRhe(ir);
+  const out = argValue(args, "--out");
+  if (out) {
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, rhe);
+    console.log(`Descompilado ${path} → ${out} (${rhe.split("\n").length} linhas de .rhe)`);
+    if (ir.data) {
+      console.log("Aviso: o .rhe inclui os dados da IR (clientes/pedidos) — trate como arquivo sensível.");
+    }
+  } else {
+    console.log(rhe);
+  }
+  return 0;
+}
+
+function runCheck(args: string[]): number {
+  const path = args[0];
+  const source = readRheFile(path, "check");
+  if (source === null || !path) return 1;
+  const error = checkRhe(source, { sourceName: path.split("/").pop() ?? "loja.rhe" });
+  if (error) {
+    console.error(`${path}: ${error.message}`);
+    return 1;
+  }
+  console.log(`${path}: linguagem .rhe válida, compila para Store IR v1.`);
+  return 0;
+}
+
 function main(): void {
   const [command, ...args] = process.argv.slice(2);
   if (command === "analyze") {
@@ -234,6 +316,16 @@ function main(): void {
         console.error(error instanceof Error ? error.message : String(error));
         process.exitCode = 1;
       });
+    return;
+  }
+  if (command === "compile" || command === "decompile" || command === "check") {
+    try {
+      process.exitCode =
+        command === "compile" ? runCompile(args) : command === "decompile" ? runDecompile(args) : runCheck(args);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
     return;
   }
   if (command === "serve") {
