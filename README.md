@@ -2,8 +2,7 @@
 
 **Sua loja, em qualquer plataforma. Sem perder o que ela sabe fazer.**
 
-> O nome junta *store* (loja) com **rhe**, de **Rhe**nan — e o **rhe** vai
-> sempre em negrito, em qualquer lugar onde a marca aparecer escrita.
+
 
 Motor de migração de ecommerce que lê uma loja sob medida completa — código em
 Laravel/PHP, JavaScript/TypeScript e o schema do banco — e gera o plano de
@@ -11,7 +10,6 @@ migração para **Shopify** ou **VTEX IO/FastStore**: o que migra como dado, o
 que é recriado no tema, o que vira app/função, o que o destino já tem nativo
 e o que é descartado. Com evidência (arquivo de origem) em cada item.
 
-## Isto NÃO é um CMS
 
 É um **motor de migração**, parecido com um compilador/tradutor:
 
