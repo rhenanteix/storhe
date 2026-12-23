@@ -19,23 +19,64 @@ import { lineAt, slugify, type ReaderContext, type ReaderFragment, type StoreRea
  * Heurística textual estruturada, com evidência arquivo:linha e confiança.
  */
 
-function viewName(path: string): string {
+/**
+ * Mapa pasta-de-views → namespace Blade, lido dos providers:
+ * $this->loadViewsFrom(__DIR__.'/../Resources/views', 'shop')
+ * Sem isso, loja modular (Bagisto) vira view "shop::home.index" no
+ * controller e arquivo solto no leitor — página nunca liga com a rota.
+ */
+function viewNamespaces(files: ScannedFile[]): Array<{ root: string; namespace: string }> {
+  const out: Array<{ root: string; namespace: string }> = [];
+  for (const file of files) {
+    if (!file.path.endsWith(".php")) continue;
+    for (const m of file.content.matchAll(
+      /loadViewsFrom\(\s*__DIR__\s*\.\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/g,
+    )) {
+      const rel = m[1] ?? "";
+      const namespace = m[2] ?? "";
+      if (!rel || !namespace) continue;
+      const dir = file.path.split("/").slice(0, -1);
+      for (const part of rel.split("/")) {
+        if (!part || part === ".") continue;
+        if (part === "..") dir.pop();
+        else dir.push(part);
+      }
+      out.push({ root: dir.join("/"), namespace });
+    }
+  }
+  return out.sort((a, b) => b.root.length - a.root.length);
+}
+
+function viewName(
+  path: string,
+  namespaces: Array<{ root: string; namespace: string }> = [],
+): string {
+  for (const { root, namespace } of namespaces) {
+    if (path.startsWith(`${root}/`)) {
+      const rest = path.slice(root.length + 1).replace(/\.blade\.php$/, "").replace(/\//g, ".");
+      return `${namespace}::${rest}`;
+    }
+  }
   return path
-    .replace(/^.*resources\/views\//, "")
+    .replace(/^.*[Rr]esources\/views\//, "")
     .replace(/\.blade\.php$/, "")
     .replace(/\//g, ".");
 }
 
 function pageTypeOf(view: string): PageType {
   const v = view.toLowerCase();
-  if (v === "home" || v === "index" || v.endsWith(".home")) return "home";
-  if (/checkout|carrinho|cart/.test(v)) return "checkout";
-  if (/admin/.test(v)) return "admin";
-  if (/conta|account|login/.test(v)) return "account";
-  if (/busca|search/.test(v)) return "search";
-  if (/(produtos?|products?|categorias?|categories)\.(index|lista|list)/.test(v)) return "plp";
-  if (/(produtos?|products?)\.(show|detalhe|detail)/.test(v)) return "pdp";
-  if (/paginas?|pages?|sobre|institucional|blog/.test(v)) return "content";
+  const local = v.includes("::") ? (v.split("::")[1] ?? v) : v;
+  if (v.startsWith("admin::") || v.startsWith("installer::")) return "admin";
+  if (local === "home" || local === "index" || local.endsWith(".home") || local === "home.index") return "home";
+  if (/checkout|carrinho|cart/.test(local)) return "checkout";
+  if (/admin/.test(local)) return "admin";
+  if (/(^|\.)(conta|account|login)(\.|-|$)|customers?\./.test(local)) return "account";
+  if (/busca|search/.test(local)) return "search";
+  if (/compare/.test(local)) return "plp";
+  if (/(categorias?|categories)\.(index|view|lista|list)/.test(local)) return "plp";
+  if (/(produtos?|products?)\.(index|lista|list)/.test(local)) return "plp";
+  if (/(produtos?|products?)\.(show|view|detalhe|detail)/.test(local)) return "pdp";
+  if (/paginas?|pages?|cms|sobre|institucional|blog/.test(local)) return "content";
   return "other";
 }
 
@@ -83,7 +124,8 @@ function interactionsOf(
       .filter(Boolean);
     const hay = `${action ?? ""} ${fields.join(" ")} ${stripTags(inner)}`.toLowerCase();
     let kind: IrInteraction["kind"] = "form";
-    let description = `Formulário ${method} ${action ?? ""}`.trim();
+    const cleanAction = action && !action.includes("{{") ? action : undefined;
+    let description = `Formulário ${method} ${cleanAction ?? ""}`.trim();
     if (/newsletter|assinar/.test(hay)) {
       kind = "newsletter";
       description = "Assinatura de newsletter";
@@ -116,8 +158,33 @@ function interactionsOf(
         },
       ],
     };
-    if (action) interaction.action = action;
+    if (cleanAction) interaction.action = cleanAction;
     interactions.push(interaction);
+  }
+  // Sinais fora de <form>: loja com Vue inline no Blade compra/busca por
+  // handler, não por formulário HTML.
+  const signals: Array<{ pattern: RegExp; kind: IrInteraction["kind"]; description: string }> = [
+    { pattern: /addToCart|add-to-cart|adicionarAoCarrinho/i, kind: "add-to-cart", description: "Adicionar ao carrinho / comprar" },
+    { pattern: /applyCoupon|coupon_code|cupom/i, kind: "form", description: "Aplicar cupom no carrinho" },
+    { pattern: /<input[^>]*(type="search"|placeholder="[^"]*(search|busca)[^"]*")/i, kind: "search", description: "Busca de produtos" },
+    { pattern: /quantity-changer|updateQuantity|quantidade/i, kind: "form", description: "Alterar quantidade no carrinho" },
+  ];
+  for (const signal of signals) {
+    const m = signal.pattern.exec(content);
+    if (!m) continue;
+    if (interactions.some((i) => i.description === signal.description)) continue;
+    interactions.push({
+      kind: signal.kind,
+      description: signal.description,
+      fields: [],
+      evidence: [
+        {
+          file,
+          line: lineAt(content, baseIndex + (m.index ?? 0)),
+          detail: `Sinal de interação no Blade: ${m[0]}`,
+        },
+      ],
+    });
   }
   return interactions;
 }
@@ -175,10 +242,29 @@ function sectionDrafts(content: string): SectionDraft[] {
       });
     }
   }
-  // Componentes Blade <x-...>
-  for (const m of content.matchAll(/<x-([a-zA-Z0-9-]+)/g)) {
+  // Componentes Blade <x-...>, inclusive namespaced <x-shop::products.card>.
+  // Layout como componente (<x-shop::layouts>) é moldura, não seção.
+  for (const m of content.matchAll(/<x-([a-zA-Z0-9_:-]+(?:\.[a-zA-Z0-9_-]+)*)/g)) {
     if (!m[1]) continue;
-    drafts.push({ name: m[1], kind: "component", index: m.index ?? 0, html: m[0], includes: [] });
+    const local = m[1].includes("::") ? (m[1].split("::")[1] ?? m[1]) : m[1];
+    if (local === "layouts" || local.startsWith("layouts.")) continue;
+    // Primitivos de formulário/UI são folha, não seção da vitrine.
+    const leaf = local.split(".").pop() ?? local;
+    if (
+      /^(error|control|control-group|label|button|input|select|textarea|form|slot(?::.*)?|icon|spinner|skeleton|badge|avatar|separator|divider)$/.test(
+        leaf,
+      ) ||
+      local.startsWith("form.")
+    ) {
+      continue;
+    }
+    drafts.push({
+      name: local.split(".").pop() ?? local,
+      kind: "component",
+      index: m.index ?? 0,
+      html: m[0],
+      includes: [m[1]],
+    });
   }
   return drafts.sort((a, b) => a.index - b.index);
 }
@@ -230,7 +316,7 @@ function classifySection(
       confidence: 0.8,
     };
   }
-  if (/hero|banner|destaque|shelf|vitrine|depoimento|faq|newsletter|grade|produto-card|card|produto-detalhe|detalhe/.test(n)) {
+  if (/hero|banner|destaque|shelf|vitrine|depoimento|faq|newsletter|grade|grid|carousel|produto-card|card|produto-detalhe|detalhe|reviews|wishlist|compare|breadcrumbs|accordion|datagrid|toolbar|dropdown|modal|drawer|quantity|description|gallery|galeria/.test(n)) {
     return {
       classification: "generated-section",
       rationale: "Seção de vitrine recriada como seção/componente FastStore com o conteúdo migrado.",
@@ -261,19 +347,77 @@ function parsePagesAndSections(files: ScannedFile[]): {
   const questions: HumanQuestion[] = [];
 
   const bladeFiles = files.filter((f) => f.path.endsWith(".blade.php"));
+  const namespaces = viewNamespaces(files);
   const layoutFile = bladeFiles.find((f) => /layouts\//.test(f.path));
   const layoutSections: SectionDraft[] = layoutFile ? sectionDrafts(layoutFile.content) : [];
 
+  // Views referenciadas por controller são página; views incluídas por
+  // outra view (@include / componente) e não referenciadas são parciais.
+  // Sem isso, loja modular inventa centenas de "páginas" que são pedaços.
+  const controllerViews = new Set<string>();
+  const includedViews = new Set<string>();
+  for (const file of files) {
+    if (!file.path.endsWith(".php")) continue;
+    for (const m of file.content.matchAll(/\bview\(\s*'([^']+)'/g)) {
+      if (m[1]) controllerViews.add(m[1]);
+    }
+    for (const m of file.content.matchAll(/@include(?:If|When|Unless)?\(\s*'([^']+)'/g)) {
+      if (m[1]) includedViews.add(m[1]);
+    }
+    for (const m of file.content.matchAll(/<x-([a-zA-Z0-9_]+)::([a-zA-Z0-9_.-]+)/g)) {
+      if (m[1] && m[2]) includedViews.add(`${m[1]}::components.${m[2]}`);
+    }
+  }
+  const usedPageIds = new Map<string, number>();
+
   for (const file of bladeFiles) {
-    const view = viewName(file.path);
+    const view = viewName(file.path, namespaces);
     if (/layouts\//.test(file.path) || /partials\//.test(file.path) || /components\//.test(file.path)) {
       continue;
     }
+    // E-mail, erro e notificação não são página de vitrine.
+    if (/(^|\.|::)(emails?|errors?|notifications?|mail)\./.test(view)) continue;
+    // Fragmentos conhecidos (ícone, captcha, preço parcial, filtro de
+    // categoria, share) não são página, mesmo sem @include detectado.
+    if (
+      !controllerViews.has(view) &&
+      /(^|::|\.)(icons?|captcha|blade\.tracer|share|links?)\./.test(view)
+    ) {
+      continue;
+    }
+    if (
+      !controllerViews.has(view) &&
+      /\.(description|filters|toolbar|prices\.[^.]+|omnibus\.[^.]+|preview-bridge|scripts|style)$/.test(view)
+    ) {
+      continue;
+    }
+    const isPartial =
+      includedViews.has(view) &&
+      !controllerViews.has(view) &&
+      view.split(".").length >= 3;
+    if (isPartial) continue;
     const type = pageTypeOf(view);
-    const pageId = `page:${slugify(view)}`;
-    const layout = /@extends\(\s*'([^']+)'/.exec(file.content)?.[1];
-    const title = /@section\(\s*'title'\s*,\s*'([^']+)'/.exec(file.content)?.[1];
-    const meta = /@section\(\s*'meta_description'\s*,\s*'([^']+)'/.exec(file.content)?.[1];
+    const basePageId = `page:${slugify(view)}`;
+    const pageCount = (usedPageIds.get(basePageId) ?? 0) + 1;
+    usedPageIds.set(basePageId, pageCount);
+    const pageId = pageCount > 1 ? `${basePageId}-${pageCount}` : basePageId;
+    const layout =
+      /@extends\(\s*'([^']+)'/.exec(file.content)?.[1] ??
+      /<x-([a-zA-Z0-9_:-]+layouts[a-zA-Z0-9_.-]*)/.exec(file.content)?.[1];
+    const literalMeta = (name: string): string | undefined => {
+      const m = new RegExp(
+        `<meta[^>]*\\bname=["']${name}["'][^>]*\\bcontent=["']([^"']+)["']`,
+        "i",
+      ).exec(file.content);
+      const value = m?.[1]?.trim();
+      return value && !value.includes("{{") && !value.includes("$") ? value : undefined;
+    };
+    const title =
+      /@section\(\s*'title'\s*,\s*'([^']+)'/.exec(file.content)?.[1] ??
+      literalMeta("title");
+    const meta =
+      /@section\(\s*'meta_description'\s*,\s*'([^']+)'/.exec(file.content)?.[1] ??
+      literalMeta("description");
     const h1 = headingsOf(file.content, "h1")[0];
 
     const drafts = sectionDrafts(file.content);
@@ -297,11 +441,19 @@ function parsePagesAndSections(files: ScannedFile[]): {
 
     const sectionIds: string[] = [];
     const usedNames = new Map<string, number>();
+    const seenComponents = new Set<string>();
     for (const { draft, file: draftFile, content: draftContent } of allDrafts) {
+      // Mesmo componente repetido na página (card em grade, campo em
+      // formulário) é uma seção só, não dezenas.
+      if (draft.kind === "component") {
+        const key = draft.name.toLowerCase();
+        if (seenComponents.has(key)) continue;
+        seenComponents.add(key);
+      }
       const baseName = slugify(draft.name) || draft.kind;
       const count = (usedNames.get(baseName) ?? 0) + 1;
       usedNames.set(baseName, count);
-      const sectionId = `section:${slugify(view)}:${baseName}${count > 1 ? `-${count}` : ""}`;
+      const sectionId = `section:${pageId.replace(/^page:/, "")}:${baseName}${count > 1 ? `-${count}` : ""}`;
       const { classification, rationale, confidence } = classifySection(draft, type);
       const section: IrSection = {
         id: sectionId,
@@ -343,9 +495,23 @@ function parsePagesAndSections(files: ScannedFile[]): {
       }
     }
 
+    // Interações da página inteira (handler Vue inline, formulário fora
+    // de seção) entram na primeira seção: componente Blade guarda só a
+    // tag de abertura, o comportamento mora no arquivo da página.
+    if (sectionIds.length > 0) {
+      const first = sections.find((sec) => sec.id === sectionIds[0]);
+      if (first) {
+        for (const interaction of interactionsOf(file.content, file.path, 0)) {
+          if (!first.interactions.some((i) => i.description === interaction.description)) {
+            first.interactions.push(interaction);
+          }
+        }
+      }
+    }
+
     // Página sem bloco semântico detectado: seção única com o conteúdo.
     if (sectionIds.length === 0) {
-      const sectionId = `section:${slugify(view)}:conteudo`;
+      const sectionId = `section:${pageId.replace(/^page:/, "")}:conteudo`;
       const classification: ComponentClass =
         type === "checkout" || type === "admin" ? "discard" : type === "content" ? "content" : "generated-section";
       sections.push({
@@ -406,11 +572,31 @@ function parsePagesAndSections(files: ScannedFile[]): {
     }
   }
 
+  // Em loja modular, seção sem correspondência óbvia são centenas:
+  // agrupa numa pergunta só com exemplos, sem esconder o resíduo.
+  const sectionQuestions = questions.filter((q) => q.id.startsWith("q:section:"));
+  const otherQuestions = questions.filter((q) => !q.id.startsWith("q:section:"));
+  if (sectionQuestions.length > 15) {
+    otherQuestions.push({
+      id: "q:sections-sem-correspondencia",
+      topic: "sections:sem-correspondencia",
+      question:
+        `${sectionQuestions.length} seções/componentes não têm correspondência óbvia no FastStore ` +
+        `(ex.: ${sectionQuestions.slice(0, 8).map((q) => q.topic.split(":").pop()).join(", ")}). ` +
+        "Quais viram componente customizado, quais usam seção padrão e quais saem da loja nova?",
+      reason: "Classificação de componente com confiança baixa em escala modular; revisão humana em lote.",
+      confidence: 0.5,
+      evidence: sectionQuestions.slice(0, 8).flatMap((q) => q.evidence),
+    });
+  } else {
+    otherQuestions.push(...sectionQuestions);
+  }
+
   return {
     pages: pages.sort((a, b) => a.id.localeCompare(b.id)),
     // Seções mantêm a ordem da página (topo → conteúdo → rodapé).
     sections,
-    questions: questions.sort((a, b) => a.id.localeCompare(b.id)),
+    questions: otherQuestions.sort((a, b) => a.id.localeCompare(b.id)),
   };
 }
 

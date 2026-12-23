@@ -26,50 +26,165 @@ import { lineAt, slugify, type ReaderContext, type ReaderFragment, type StoreRea
  * config — só nomes de chave e de dependência.
  */
 
-function areaOf(uri: string): IrRoute["area"] {
+function areaOf(uri: string, name?: string, filePath?: string): IrRoute["area"] {
   const p = uri.toLowerCase();
-  if (p.startsWith("/admin")) return "admin";
-  if (p.startsWith("/api")) return "api";
+  const n = (name ?? "").toLowerCase();
+  const f = (filePath ?? "").toLowerCase();
+  // Em loja modular (Bagisto) o prefixo admin vem de config('app.admin_url')
+  // num arquivo que faz require dos demais: a URI lida não traz /admin, mas
+  // o nome da rota (admin.*) e o pacote (Admin) denunciam a área.
+  if (p.startsWith("/admin") || n.startsWith("admin.") || /\/(admin|installer)\//.test(f)) return "admin";
+  if (p.startsWith("/api") || /(^|\/)api\.php$/.test(f)) return "api";
   if (/checkout|carrinho|cart|finalizar/.test(p)) return "checkout";
-  if (/minha-conta|account|login|register|cadastro|perfil/.test(p)) return "account";
+  if (/minha-conta|account|login|register|cadastro|perfil|customer/.test(p)) return "account";
   return "storefront";
+}
+
+interface RouteGroupContext {
+  start: number;
+  end: number;
+  prefix?: string;
+  controller?: string;
+  namePrefix?: string;
+}
+
+/** Fim (índice do `}`) de um bloco balanceado a partir do `{` em `open`. */
+function balancedEnd(content: string, open: number): number {
+  let depth = 0;
+  let quote = "";
+  for (let i = open; i < content.length; i += 1) {
+    const ch = content[i] ?? "";
+    if (quote) {
+      if (ch === "\\") i += 1;
+      else if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return content.length;
+}
+
+/**
+ * Grupos de rota com prefixo/controller/nome:
+ * Route::controller(X::class)->prefix('checkout/cart')->group(function () { … })
+ * Route::prefix('catalog')->name('admin.catalog.')->group(…)
+ * Route::group(['prefix' => 'admin'], function () { … })
+ * Prefixo dinâmico (config(...)) não é inventado: fica de fora da URI e a
+ * área é inferida pelo nome da rota/pacote.
+ */
+function routeGroups(content: string): RouteGroupContext[] {
+  const groups: RouteGroupContext[] = [];
+  // Cadeia restrita a métodos conhecidos com argumentos simples: padrão
+  // genérico atravessava o grupo externo e engolia o interno.
+  const chainPattern =
+    /Route::((?:(?:prefix|controller|middleware|name|domain|where|withoutMiddleware)\((?:'[^']*'|"[^"]*"|[A-Za-z0-9_\\:,\s[\]]|config\([^)]*\))*\)\s*->\s*)*)group\s*\(\s*(?:\[([^\]]*)\]\s*,\s*)?function[^{]*\{/g;
+  for (const m of content.matchAll(chainPattern)) {
+    const chain = m[1] ?? "";
+    const arrayAttrs = m[2] ?? "";
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const group: RouteGroupContext = { start: m.index ?? 0, end: balancedEnd(content, open) };
+    const prefix =
+      /(?:^|->|::)prefix\(\s*'([^']*)'\s*\)/.exec(chain)?.[1] ??
+      /'prefix'\s*=>\s*'([^']*)'/.exec(arrayAttrs)?.[1];
+    if (prefix) group.prefix = prefix.replace(/^\/|\/$/g, "");
+    const controller =
+      /controller\(\s*([A-Za-z0-9_\\]+)::class\s*\)/.exec(chain)?.[1] ??
+      /'controller'\s*=>\s*([A-Za-z0-9_\\]+)::class/.exec(arrayAttrs)?.[1];
+    if (controller) group.controller = controller.split("\\").pop() ?? controller;
+    const namePrefix =
+      /(?:^|->|::)name\(\s*'([^']*)'\s*\)/.exec(chain)?.[1] ??
+      /'as'\s*=>\s*'([^']*)'/.exec(arrayAttrs)?.[1];
+    if (namePrefix) group.namePrefix = namePrefix;
+    groups.push(group);
+  }
+  return groups;
+}
+
+function isRouteFile(path: string): boolean {
+  // routes/web.php, Routes/store-front-routes.php, Routes/web/sales-routes.php
+  return /(^|\/)[Rr]outes\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.php$/.test(path);
 }
 
 function parseRoutes(files: ScannedFile[]): IrRoute[] {
   const routes: IrRoute[] = [];
   const seen = new Set<string>();
+  const usedIds = new Map<string, number>();
   for (const file of files) {
-    if (!/(^|\/)routes\/[a-zA-Z0-9_-]+\.php$/.test(file.path)) continue;
+    if (!isRouteFile(file.path)) continue;
+    const groups = routeGroups(file.content);
+    const contextAt = (index: number): RouteGroupContext[] =>
+      groups
+        .filter((g) => index > g.start && index < g.end)
+        .sort((a, b) => a.start - b.start);
     const pattern =
-      /Route::(get|post|put|patch|delete|any|resource)\(\s*'([^']+)'\s*(?:,\s*(?:'([A-Za-z0-9_\\]+)@([A-Za-z0-9_]+)'|\[\s*([A-Za-z0-9_\\]+)::class\s*,\s*'([A-Za-z0-9_]+)'\]|([A-Za-z0-9_\\]+)::class))?([^;]*);/g;
+      /Route::(get|post|put|patch|delete|any|resource|apiResource|fallback)\(\s*(?:'([^']*)'|"([^"]*)")?\s*(?:,\s*(?:'([A-Za-z0-9_\\]+)@([A-Za-z0-9_]+)'|\[\s*([A-Za-z0-9_\\]+)::class\s*,\s*'([A-Za-z0-9_]+)'\]|'([A-Za-z0-9_]+)'|([A-Za-z0-9_\\]+)::class)|([A-Za-z0-9_\\]+)::class\s*\.\s*'@([A-Za-z0-9_]+)')?([^;]*);/g;
     for (const m of file.content.matchAll(pattern)) {
       const methodRaw = m[1] ?? "";
-      const uriRaw = m[2] ?? "";
-      if (!methodRaw || !uriRaw) continue;
-      const method = methodRaw === "resource" ? "RESOURCE" : methodRaw.toUpperCase();
-      const uri = uriRaw.startsWith("/") ? uriRaw : `/${uriRaw}`;
-      const key = `${method} ${uri}`;
+      const uriRaw = m[2] ?? m[3] ?? "";
+      if (!methodRaw) continue;
+      if (methodRaw !== "fallback" && m[2] === undefined && m[3] === undefined) continue;
+      const index = m.index ?? 0;
+      const context = contextAt(index);
+      const prefixes = context.map((g) => g.prefix).filter(Boolean) as string[];
+      const groupController = [...context].reverse().find((g) => g.controller)?.controller;
+      const namePrefixes = context.map((g) => g.namePrefix).filter(Boolean) as string[];
+      const method =
+        methodRaw === "resource" || methodRaw === "apiResource"
+          ? "RESOURCE"
+          : methodRaw === "fallback"
+            ? "ANY"
+            : methodRaw.toUpperCase();
+      const uriPath = [...prefixes, uriRaw.replace(/^\/|\/$/g, "")]
+        .filter((part) => part.length > 0)
+        .join("/");
+      // Fallback resolve slug qualquer (PDP/PLP por url_key): URI é
+      // placeholder, não a home.
+      let uri =
+        methodRaw === "fallback" ? "/{slug}" : uriPath ? `/${uriPath}` : "/";
+      const tail = m[12] ?? "";
+      const ownName = /->name\(\s*'([^']+)'\s*\)/.exec(tail)?.[1];
+      const name = ownName ? `${namePrefixes.join("")}${ownName}` : undefined;
+      const controller =
+        (m[4] ?? m[6] ?? m[9] ?? m[10] ?? "").split("\\").pop() || groupController;
+      const action = m[5] ?? m[7] ?? m[8] ?? m[11];
+      // Prefixo admin dinâmico (config('app.admin_url')) num arquivo que
+      // faz require dos demais: a URI lida está incompleta e colide com a
+      // vitrine (/login do admin × /login da loja). Placeholder honesto
+      // em vez de inventar o valor ou atribuir a URL errada à página.
+      const dynamicAdminPrefix =
+        (name ?? "").startsWith("admin.") && !uri.startsWith("/admin");
+      if (dynamicAdminPrefix) {
+        uri = `/{admin_url}${uri === "/" ? "" : uri}`;
+      }
+      const key = `${method} ${uri} ${name ?? ""} ${controller ?? ""}@${action ?? ""}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const tail = m[8] ?? "";
-      const nameMatch = /->name\(\s*'([^']+)'\s*\)/.exec(tail);
-      const controller = (m[3] ?? m[5] ?? m[7] ?? "").split("\\").pop();
-      const action = m[4] ?? m[6];
+      const baseId = `route:${slugify(`${method}-${uri === "/" ? "root" : uri}`)}`;
+      const count = (usedIds.get(baseId) ?? 0) + 1;
+      usedIds.set(baseId, count);
       const route: IrRoute = {
-        id: `route:${slugify(`${method}-${uri === "/" ? "root" : uri}`)}`,
+        id: count > 1 ? `${baseId}-${count}` : baseId,
         method,
         uri,
-        area: areaOf(uri),
-        confidence: nameMatch ? 0.95 : 0.9,
+        area: areaOf(uri, name, file.path),
+        confidence: dynamicAdminPrefix ? 0.7 : name ? 0.95 : 0.9,
         evidence: [
           {
             file: file.path,
-            line: lineAt(file.content, m.index ?? 0),
-            detail: `Route::${methodRaw}('${uriRaw}')`,
+            line: lineAt(file.content, index),
+            detail:
+              `Route::${methodRaw}('${uriRaw}')` +
+              (prefixes.length ? ` com prefixo de grupo '${prefixes.join("/")}'` : "") +
+              (dynamicAdminPrefix ? " sob prefixo admin dinâmico {admin_url}" : ""),
           },
         ],
       };
-      if (nameMatch?.[1]) route.name = nameMatch[1];
+      if (name) route.name = name;
       if (controller) route.controller = controller;
       if (action) route.action = action;
       routes.push(route);
@@ -93,6 +208,11 @@ function quotedList(block: string): string[] {
 
 function parseModels(files: ScannedFile[]): IrModel[] {
   const models: IrModel[] = [];
+  const nameCounts = new Map<string, number>();
+  for (const file of files) {
+    const m = /(?:^|\/)Models\/([A-Za-z0-9_]+)\.php$/.exec(file.path);
+    if (m?.[1]) nameCounts.set(m[1], (nameCounts.get(m[1]) ?? 0) + 1);
+  }
   for (const file of files) {
     const match = /(?:^|\/)Models\/([A-Za-z0-9_]+)\.php$/.exec(file.path);
     if (!match?.[1]) continue;
@@ -124,8 +244,15 @@ function parseModels(files: ScannedFile[]): IrModel[] {
         ],
       });
     }
+    // Loja modular repete nome de model entre pacotes (Product em dois
+    // módulos): o id ganha o namespace para não colidir na IR.
+    const namespace = /^namespace\s+([A-Za-z0-9_\\]+);/m.exec(file.content)?.[1];
+    const duplicated = (nameCounts.get(name) ?? 0) > 1;
     models.push({
-      id: `model:${slugify(name)}`,
+      id:
+        duplicated && namespace
+          ? `model:${slugify(namespace)}-${slugify(name)}`
+          : `model:${slugify(name)}`,
       name,
       table: tableMatch?.[1] ?? inferredTable(name),
       tableInferred: !tableMatch,
@@ -146,9 +273,9 @@ function parseModels(files: ScannedFile[]): IrModel[] {
 }
 
 function parseTables(files: ScannedFile[]): IrTable[] {
-  const tables: IrTable[] = [];
+  const byName = new Map<string, IrTable>();
   for (const file of files) {
-    if (!file.path.includes("migrations/") || !file.path.endsWith(".php")) continue;
+    if (!/[Mm]igrations\//.test(file.path) || !file.path.endsWith(".php")) continue;
     // Cada Schema::create('tabela', function (...) { ... }) é um bloco.
     const creates = [...file.content.matchAll(/Schema::create\(\s*'([a-zA-Z0-9_]+)'/g)];
     creates.forEach((create, idx) => {
@@ -190,7 +317,18 @@ function parseTables(files: ScannedFile[]): IrTable[] {
         if (def?.[1]) column.default = def[1].trim();
         columns.push(column);
       }
-      tables.push({
+      const existing = byName.get(tableName);
+      if (existing) {
+        // Mesma tabela criada/alterada em mais de uma migration: funde
+        // colunas novas em vez de duplicar a tabela na IR.
+        for (const column of columns) {
+          if (!existing.columns.some((c) => c.name === column.name)) {
+            existing.columns.push(column);
+          }
+        }
+        return;
+      }
+      byName.set(tableName, {
         id: `table:${slugify(tableName)}`,
         name: tableName,
         columns,
@@ -205,7 +343,7 @@ function parseTables(files: ScannedFile[]): IrTable[] {
       });
     });
   }
-  return tables.sort((a, b) => a.name.localeCompare(b.name));
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const RULE_SIGNALS: Array<{ kind: RuleIntentKind; pattern: RegExp }> = [
@@ -231,9 +369,20 @@ function methodSignals(body: string): string[] {
 
 function parseCodeUnits(files: ScannedFile[]): IrCodeUnit[] {
   const units: IrCodeUnit[] = [];
+  const unitNameCounts = new Map<string, number>();
   for (const file of files) {
-    const controller = /Controllers\/([A-Za-z0-9_]+)\.php$/.exec(file.path);
-    const service = /[Ss]ervices\/([A-Za-z0-9_]+)\.php$/.exec(file.path);
+    const m =
+      /Controllers\/(?:[A-Za-z0-9_]+\/)*([A-Za-z0-9_]+)\.php$/.exec(file.path) ??
+      /(?:[Ss]ervices|Helpers|Repositories|Carriers)\/(?:[A-Za-z0-9_]+\/)*([A-Za-z0-9_]+)\.php$/.exec(file.path);
+    if (m?.[1]) unitNameCounts.set(m[1], (unitNameCounts.get(m[1]) ?? 0) + 1);
+  }
+  for (const file of files) {
+    const controller = /Controllers\/(?:[A-Za-z0-9_]+\/)*([A-Za-z0-9_]+)\.php$/.exec(file.path);
+    // Em loja modular a regra mora em Helpers/Repositories/Carriers, não
+    // só em Services: entram como "service" com a origem na evidência.
+    const service =
+      /[Ss]ervices\/(?:[A-Za-z0-9_]+\/)*([A-Za-z0-9_]+)\.php$/.exec(file.path) ??
+      /(?:Helpers|Repositories|Carriers)\/(?:[A-Za-z0-9_]+\/)*([A-Za-z0-9_]+)\.php$/.exec(file.path);
     const name = controller?.[1] ?? service?.[1];
     if (!name) continue;
     const methods: IrCodeMethod[] = [];
@@ -264,7 +413,10 @@ function parseCodeUnits(files: ScannedFile[]): IrCodeUnit[] {
       methods.push(method);
     });
     units.push({
-      id: `code:${slugify(name)}`,
+      id:
+        (unitNameCounts.get(name) ?? 0) > 1
+          ? `code:${slugify(name)}-${slugify(file.path.replace(/\.php$/, ""))}`
+          : `code:${slugify(name)}`,
       name,
       kind: controller ? "controller" : "service",
       methods,
@@ -302,8 +454,13 @@ const INTEGRATION_PATTERNS: Array<{
   { name: "Meta Pixel", category: "analytics", pattern: /meta[_-]?pixel|facebook[_-]?pixel/i },
   { name: "Algolia", category: "search", pattern: /algolia/i },
   { name: "Amazon S3", category: "storage", pattern: /flysystem-aws|s3[_-]?bucket/i },
-  { name: "Twilio/WhatsApp", category: "messaging", pattern: /twilio|whatsapp/i },
+  { name: "Twilio/WhatsApp", category: "messaging", pattern: /twilio|whatsapp[^a-z]{0,20}(api|business|cloud)|wa\.me/i },
   { name: "Sentry", category: "other", pattern: /sentry/i },
+  { name: "PayPal", category: "payment", pattern: /paypal/i },
+  { name: "Razorpay", category: "payment", pattern: /razorpay/i },
+  { name: "PayU", category: "payment", pattern: /\bpayu\b/i },
+  { name: "PhonePe", category: "payment", pattern: /phonepe/i },
+  { name: "Elasticsearch", category: "search", pattern: /elasticsearch|opensearch/i },
 ];
 
 function parseIntegrations(files: ScannedFile[]): IrIntegration[] {
@@ -337,15 +494,15 @@ function parseIntegrations(files: ScannedFile[]): IrIntegration[] {
   };
 
   for (const file of files) {
-    // Dependências do composer.json (nomes, nunca valores de config).
-    if (file.path === "composer.json") {
+    // Dependências de qualquer composer.json (raiz ou pacote modular).
+    if (/(^|\/)composer\.json$/.test(file.path)) {
       for (const { name, category, pattern } of INTEGRATION_PATTERNS) {
         const m = pattern.exec(file.content);
         if (m) add(name, category, file.path, lineAt(file.content, m.index), `Dependência que indica ${name}`);
       }
     }
     // Chaves de topo de config/*.php: só o NOME do serviço, nunca o valor.
-    if (/(^|\/)config\/[a-zA-Z0-9_-]+\.php$/.test(file.path)) {
+    if (/(^|\/)[Cc]onfig\/[a-zA-Z0-9_-]+\.php$/.test(file.path)) {
       for (const m of file.content.matchAll(/^\s{0,4}'([a-zA-Z0-9_-]+)'\s*=>\s*\[/gm)) {
         const key = m[1];
         if (!key) continue;
@@ -356,8 +513,8 @@ function parseIntegrations(files: ScannedFile[]): IrIntegration[] {
         }
       }
     }
-    // Nome de arquivo de service também é sinal.
-    if (/[Ss]ervices\//.test(file.path)) {
+    // Nome de arquivo/pacote também é sinal (packages/.../Stripe/...).
+    if (/[Ss]ervices\//.test(file.path) || /packages\//.test(file.path)) {
       for (const { name, category, pattern } of INTEGRATION_PATTERNS) {
         if (pattern.test(file.path)) {
           add(name, category, file.path, 1, `Service com nome de ${name}`);
@@ -390,15 +547,18 @@ const VTEX_HOME: Record<RuleIntentKind, string> = {
 function parseRules(files: ScannedFile[]): { rules: RuleIntent[]; questions: HumanQuestion[] } {
   const rules: RuleIntent[] = [];
   const questions: HumanQuestion[] = [];
-  const codeFiles = [...files].sort((a, b) =>
-    Number(/[Ss]ervices\//.test(b.path)) - Number(/[Ss]ervices\//.test(a.path)),
+  const codeFiles = [...files].sort(
+    (a, b) =>
+      Number(/(?:[Ss]ervices|Helpers|Carriers)\//.test(b.path)) -
+      Number(/(?:[Ss]ervices|Helpers|Carriers)\//.test(a.path)),
   ).filter(
     (f) =>
       f.path.endsWith(".php") &&
+      !/(^|\/)(tests?|Factories|Seeders)\//.test(f.path) &&
       !f.path.endsWith(".blade.php") &&
-      !f.path.includes("migrations/") &&
-      !/(^|\/)config\//.test(f.path) &&
-      !/(^|\/)routes\//.test(f.path),
+      !/[Mm]igrations\//.test(f.path) &&
+      !/(^|\/)[Cc]onfig\//.test(f.path) &&
+      !isRouteFile(f.path),
   );
 
   const push = (rule: RuleIntent): void => {
@@ -415,6 +575,36 @@ function parseRules(files: ScannedFile[]): { rules: RuleIntent[]; questions: Hum
       });
     }
   };
+
+  const paymentMethods = new Map<string, { file: string; index: number }>();
+  for (const file of files) {
+    if (!/[Cc]onfig\/payment-methods\.php$/.test(file.path)) continue;
+    for (const m of file.content.matchAll(/'code'\s*=>\s*'([a-z0-9_]+)'/g)) {
+      if (m[1] && !paymentMethods.has(m[1])) {
+        paymentMethods.set(m[1], { file: file.path, index: m.index ?? 0 });
+      }
+    }
+  }
+  if (paymentMethods.size > 0) {
+    const methods = [...paymentMethods.keys()].sort();
+    const first = paymentMethods.get(methods[0] ?? "");
+    push({
+      id: "rule:payment-methods-config",
+      kind: "payment",
+      title: `Meios de pagamento declarados: ${methods.join(", ")}`,
+      condition: { type: "checkout", description: "Cliente finaliza a compra" },
+      effect: {
+        type: "payment_methods",
+        value: methods.join(","),
+        description: `Métodos ativos na configuração: ${methods.join(", ")} (credenciais do cliente, não migram)`,
+      },
+      vtexHome: VTEX_HOME.payment,
+      confidence: 0.9,
+      evidence: first
+        ? [{ file: first.file, line: 1, detail: `payment-methods.php declara: ${methods.join(", ")}` }]
+        : [],
+    });
+  }
 
   for (const file of codeFiles) {
     const content = file.content;
@@ -440,9 +630,12 @@ function parseRules(files: ScannedFile[]): { rules: RuleIntent[]; questions: Hum
       });
     }
 
-    // Cupom: parâmetro cupom + percentual
-    const coupon = /\$cupom|desconto_percentual|codigo.*cupom/i.exec(content);
-    if (coupon && /desconto|discount/i.test(content)) {
+    // Cupom: parâmetro cupom/coupon_code + desconto
+    const coupon = /\$cupom|desconto_percentual|codigo.*cupom|coupon_code/i.exec(content);
+    const couponContext =
+      /cart|checkout|promotion|coupon|cartrule/i.test(file.path) ||
+      /\$cupom|desconto_percentual/.test(content);
+    if (coupon && couponContext && /desconto|discount/i.test(content)) {
       push({
         id: "rule:coupon",
         kind: "coupon",
@@ -535,9 +728,116 @@ function parseRules(files: ScannedFile[]): { rules: RuleIntent[]; questions: Hum
       });
     }
 
+    // Motor de promoção por tipo de ação (cart rule modular):
+    // by_percent / by_fixed / cart_fixed / buy_x_get_y no mesmo arquivo.
+    const actionTypes = [
+      ...new Set(
+        [...content.matchAll(/'(by_percent|by_fixed|cart_fixed|buy_x_get_y)'/g)].map(
+          (m) => m[1] ?? "",
+        ),
+      ),
+    ].filter(Boolean);
+    if (actionTypes.length >= 2 && /discount|desconto/i.test(content)) {
+      const at = content.indexOf(`'${actionTypes[0]}'`);
+      push({
+        id: "rule:promotion-action-types",
+        kind: "discount",
+        title: `Motor de promoção com tipos de ação: ${actionTypes.join(", ")}`,
+        condition: { type: "promotion_rule", description: "Regra de carrinho configurada pelo lojista (condições da regra)" },
+        effect: {
+          type: "discount_by_action_type",
+          value: actionTypes.join(","),
+          description: `Desconto aplicado conforme o tipo da regra (${actionTypes.join(", ")})`,
+        },
+        vtexHome: VTEX_HOME.discount,
+        confidence: 0.85,
+        evidence: ev(Math.max(0, at), `Tipos de ação de promoção: ${actionTypes.join(", ")}`),
+      });
+    }
+
+    // Frete grátis como efeito de regra de carrinho (flag free_shipping).
+    if (/free_shipping/.test(content) && /cart|rule/i.test(file.path)) {
+      push({
+        id: "rule:free-shipping-cart-rule",
+        kind: "shipping",
+        title: "Frete grátis por regra de carrinho configurada",
+        condition: {
+          type: "promotion_rule",
+          description: "Regra de carrinho com free_shipping ativo e condições atendidas",
+        },
+        effect: { type: "free_shipping", value: 0, description: "Frete zerado pela regra" },
+        vtexHome: VTEX_HOME.shipping,
+        confidence: 0.85,
+        evidence: ev(
+          Math.max(0, content.indexOf("free_shipping")),
+          "Flag free_shipping aplicada à taxa de envio selecionada",
+        ),
+      });
+    }
+
+    // Carrier de frete grátis / valor fixo (classe em Carriers/).
+    if (/Carriers\//.test(file.path) && /function\s+calculate\s*\(/.test(content)) {
+      const code = /protected\s+\$code\s*=\s*'([^']+)'/.exec(content)?.[1];
+      const isFree = code === "free" || /class\s+Free\b/.test(content);
+      const isFlat = /flatrate|flat_rate/i.test(code ?? "") || /class\s+FlatRate\b/.test(content);
+      if (isFree || isFlat) {
+        push({
+          id: isFree ? "rule:shipping-free-carrier" : "rule:shipping-flat-rate",
+          kind: "shipping",
+          title: isFree
+            ? "Método de envio com frete grátis (carrier próprio)"
+            : "Método de envio com valor fixo (flat rate, por pedido ou por item)",
+          condition: {
+            type: "shipping_method_selected",
+            description: "Cliente escolhe o método no checkout (disponibilidade por configuração)",
+          },
+          effect: {
+            type: isFree ? "free_shipping" : "shipping_price",
+            description: isFree
+              ? "Frete zerado pelo método"
+              : "Valor fixo configurado, multiplicado pela quantidade se for por item",
+          },
+          vtexHome: VTEX_HOME.shipping,
+          confidence: 0.85,
+          evidence: ev(
+            Math.max(0, content.indexOf("function calculate")),
+            `Carrier ${code ?? file.path} com calculate() próprio`,
+          ),
+        });
+      }
+    }
+
+    // Preço especial com janela de vigência (special_price_from/to).
+    if (/special_price_from/.test(content) && /special_price_to/.test(content)) {
+      push({
+        id: "rule:special-price-window",
+        kind: "pricing",
+        title: "Preço especial de produto com janela de vigência",
+        condition: {
+          type: "date_window",
+          description: "Data atual dentro da janela special_price_from → special_price_to",
+        },
+        effect: {
+          type: "special_price",
+          description: "Preço especial substitui o preço normal (concorrendo com preço de regra de catálogo)",
+        },
+        vtexHome: VTEX_HOME.pricing,
+        confidence: 0.85,
+        evidence: ev(
+          Math.max(0, content.indexOf("special_price_from")),
+          "special_price com janela from/to no cálculo de preço",
+        ),
+      });
+    }
+
     // Sinais genéricos restantes (sem padrão concreto acima): confiança
     // baixa + pergunta. Só para services, onde a regra costuma morar.
-    if (/[Ss]ervices\//.test(file.path)) {
+    const ruleDomainFile =
+      /(?:[Ss]ervices|Helpers|Carriers|Repositories)\//.test(file.path) &&
+      /cart|catalog|promotion|coupon|shipping|payment|tax|pricing|price|loyalty|discount|rule/i.test(
+        file.path,
+      );
+    if (ruleDomainFile) {
       for (const { kind, pattern } of RULE_SIGNALS) {
         const m = pattern.exec(content) ?? pattern.exec(file.path);
         if (!m) continue;
@@ -590,13 +890,17 @@ export const laravelReader: StoreReader = {
     const { rules, questions } = parseRules(context.files);
     const codeUnits = parseCodeUnits(context.files);
     // Service sem nenhum sinal de regra/integração é o resíduo honesto:
-    // vira pergunta para humano, não some do relatório.
-    for (const unit of codeUnits) {
-      if (unit.kind !== "service") continue;
-      const explained =
-        unit.methods.some((m) => m.signals.length > 0) ||
-        rules.some((r) => r.evidence.some((e) => e.file === unit.evidence[0]?.file));
-      if (!explained) {
+    // vira pergunta para humano, não some do relatório. Em loja modular
+    // são centenas: acima de 15, agrupa numa pergunta só com exemplos,
+    // para o relatório continuar legível sem esconder o resíduo.
+    const unexplained = codeUnits.filter(
+      (unit) =>
+        unit.kind === "service" &&
+        !unit.methods.some((m) => m.signals.length > 0) &&
+        !rules.some((r) => r.evidence.some((e) => e.file === unit.evidence[0]?.file)),
+    );
+    if (unexplained.length <= 15) {
+      for (const unit of unexplained) {
         questions.push({
           id: `q:${unit.id}`,
           topic: unit.id,
@@ -606,6 +910,18 @@ export const laravelReader: StoreReader = {
           evidence: unit.evidence,
         });
       }
+    } else {
+      questions.push({
+        id: "q:services-sem-sinal",
+        topic: "code:services-sem-sinal",
+        question:
+          `${unexplained.length} services/helpers/repositories não têm regra/integração reconhecida automaticamente ` +
+          `(ex.: ${unexplained.slice(0, 8).map((u) => u.name).join(", ")}). ` +
+          "Quais deles carregam regra da loja que precisa migrar, e quais são infraestrutura descartável?",
+        reason: "Lógica customizada sem sinal legível por heurística textual em escala modular; leitura humana ou AST PHP necessária.",
+        confidence: 0.4,
+        evidence: unexplained.slice(0, 8).flatMap((u) => u.evidence),
+      });
     }
     return {
       routes: parseRoutes(context.files),

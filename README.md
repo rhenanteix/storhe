@@ -12,7 +12,7 @@
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-6d28d9">
   <img alt="Node 20 ou superior" src="https://img.shields.io/badge/Node-%E2%89%A520-1e1b4b">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-2563eb">
-  <img alt="48 testes" src="https://img.shields.io/badge/testes-48%2F48-0f766e">
+  <img alt="53 testes" src="https://img.shields.io/badge/testes-53%2F53-0f766e">
 </p>
 
 A Sto**rhe** é um **motor de migração de ecommerce**. Ela lê uma loja sob
@@ -147,9 +147,13 @@ React/Next, Vue/Nuxt ou Angular — a Sto**rhe** produz:
   produtos, SKUs, preços, estoque, clientes, pedidos, cupons — dry-run por
   padrão, idempotente pelo mapa de IDs e retomável pelo estado persistido:
   rodar duas vezes atualiza em vez de duplicar, e uma falha no meio retoma
-  de onde parou. Os payloads HTTP são modelos das APIs públicas da VTEX,
-  ainda não validados contra uma conta VTEX real: a primeira execução real
-  é validação assistida em homologação, conferindo recurso a recurso.
+  de onde parou. Endpoints e payloads foram conferidos contra a
+  documentação oficial da VTEX (marca obrigatória, SKU nasce inativo,
+  preço base em `api.vtex.com/pricing`, cupom sem desconto próprio, pedido
+  histórico sem importação documentada no OMS — o transporte HTTP recusa
+  esse recurso em vez de inventar endpoint), mas ainda não foram validados
+  contra uma conta VTEX real: a primeira execução real é validação
+  assistida em homologação, conferindo recurso a recurso.
 - **Preview FastStore verificável**: o TSX gerado compila com `tsc --noEmit`
   e renderiza HTML no servidor com os produtos reais do dump. Compilar e
   renderizar isolado não é o mesmo que estar validado dentro do starter
@@ -164,8 +168,7 @@ React/Next, Vue/Nuxt ou Angular — a Sto**rhe** produz:
   Componente React é marcado como candidato a reaproveitamento no
   FastStore, porque a origem já fala a língua do destino; Vue e Angular
   regeneram a vitrine a partir da especificação. A leitura é heurística
-  textual determinística em TypeScript, sem AST completo e ainda sem
-  validação em loja real de cada framework.
+  textual determinística em TypeScript, sem AST completo.
 - **Relatório de paridade**: o que conferir antes da virada, divergências
   conhecidas e perguntas pendentes. Migração boa não promete zero erro;
   ela **prova paridade antes de virar a chave**.
@@ -176,11 +179,21 @@ seções de vitrine, e gera 25 artefatos de destino — com 1 pergunta para
 humano, exatamente onde a loja guarda uma decisão que código nenhum deveria
 tomar sozinho. Com o dump de exemplo, entram 3 categorias, 6 produtos,
 8 SKUs, 3 clientes, 4 pedidos com 7 itens e 2 cupons; a importação contra o
-transporte mock cria 42 registros e a segunda rodada atualiza os mesmos 42,
+transporte mock cria 43 registros e a segunda rodada atualiza os mesmos 43,
 sem duplicar nenhum. Nas lojas de exemplo Next, Nuxt e Angular que também
 acompanham o repositório, a mesma leitura encontra, respectivamente, 5
 páginas e 27 seções, 5 páginas e 26 seções e 7 páginas e 31 seções — e o
 FastStore gerado a partir das três origens compila.
+
+Fora das fixtures, o motor já foi rodado sobre código real de terceiros
+(`npm run prova-real`, relatório em `docs/prova-real.md`): no Bagisto
+(Laravel modular, 4.462 arquivos) ele lê 3.644 arquivos em ~1,1 s e
+encontra 530 rotas, 259 models, 152 tabelas, 193 páginas, 491 seções e as
+regras reais de promoção, cupom, frete e pagamento, com 19 perguntas para
+humano e IR válida; no vercel/commerce (Next.js headless) encontra as 5
+páginas reais, 76 seções e a integração Shopify Storefront API da origem.
+O relatório registra também as perdas (PDP/PLP por slug sem URL, prefixo
+admin dinâmico) e as invenções que a prova encontrou e corrigiu.
 
 ## Uso
 
@@ -310,7 +323,40 @@ renderizando produto real, os geradores Shopify e VTEX, redirects, a API,
 a garantia de que segredo de `.env` não vaza e a linguagem `.rhe` —
 exemplo compilando, ida e volta idêntica sobre a IR analisada com dados,
 erros de sintaxe e tipos com linha:coluna e os comandos
-compile/decompile/check. **48/48 testes verdes.**
+compile/decompile/check. **53/53 testes verdes.**
+
+## Documentação
+
+A documentação completa, em português, vive em [`docs/`](docs/README.md),
+com índice e ordem de leitura por perfil:
+
+- [Primeiros passos](docs/primeiros-passos.md) — instalação, demos e a
+  primeira análise passo a passo.
+- [Arquitetura](docs/arquitetura.md) — o desenho do motor, decisões e o
+  estado honesto de cada peça.
+- [Store IR](docs/store-ir.md) — o modelo intermediário campo a campo,
+  classificações, evidência, confiança e validação.
+- [Linguagem `.rhe`](docs/linguagem-rhe.md) — referência completa da
+  linguagem declarativa: gramática, blocos, condições tipadas, efeitos,
+  catálogo de erros, compilador e descompilador.
+- [Leitores](docs/leitores.md) — como cada origem é lida (Laravel, Blade,
+  React/Next, Vue/Nuxt, Angular, dump MySQL) e o guia para escrever um
+  leitor novo pelo SDK.
+- [Geradores e importador](docs/geradores-e-importador.md) — FastStore,
+  Shopify, VTEX IO e o importador VTEX executável, com o que já foi
+  conferido e o que ainda falta validar em conta real.
+- [CLI e API](docs/cli-e-api.md) — comandos, flags, exit codes e a API HTTP
+  local.
+- [Segurança e privacidade](docs/seguranca-e-privacidade.md) — garantias
+  por desenho e arquivos sensíveis.
+- [Guia de migração](docs/guia-de-migracao.md) — o fluxo ponta a ponta de
+  uma migração assistida, com checklist por fase.
+- [Prova real](docs/prova-real.md) — o motor em código real de terceiros,
+  com números medidos e limites.
+- [Perguntas frequentes](docs/perguntas-frequentes.md) — respostas diretas
+  sobre o que a Sto**rhe** é e o que ela não promete.
+
+Quer contribuir? Comece pelo [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Licença
 

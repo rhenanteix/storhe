@@ -42,20 +42,26 @@ const EMPTY_TOKENS: DesignTokens = {
 
 function buildIdMap(ir: Omit<StoreIrV1, "idMap">): IdMapEntry[] {
   const entries: IdMapEntry[] = [];
+  const seenKeys = new Set<string>();
   const push = (sourceKind: string, sourceId: string, targetKind: string, strategy: string): void => {
+    // Dois models sobre a mesma tabela (pacotes distintos) são uma entrada
+    // só no mapa: duplicar reprova a IR e duplicaria na importação.
+    const key = `${sourceKind}:${sourceId}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
     entries.push({ sourceKind, sourceId, targetKind, targetId: null, strategy });
   };
   for (const model of ir.backend.models) {
     const target =
-      model.name === "Produto"
+      model.name === "Produto" || model.name === "Product"
         ? "vtex:product+sku"
-        : model.name === "Categoria"
+        : model.name === "Categoria" || model.name === "Category"
           ? "vtex:category"
-          : model.name === "Cliente"
+          : model.name === "Cliente" || model.name === "Customer"
             ? "vtex:master-data-cl"
-            : model.name === "Pedido"
+            : model.name === "Pedido" || model.name === "Order"
               ? "vtex:order-history"
-              : model.name === "Cupom"
+              : model.name === "Cupom" || model.name === "Coupon" || model.name === "CartRule"
                 ? "vtex:promotion-coupon"
                 : "manual";
     push(
@@ -141,7 +147,18 @@ export function buildStoreIrV1(
   const viewToRoute = new Map<string, (typeof routes)[number]>();
   for (const route of routes) {
     if (!route.controller || !route.action || route.method !== "GET") continue;
-    const unit = codeUnits.find((u) => u.name === route.controller);
+    // Nome de controller repete entre pacotes: prefere o do mesmo pacote
+    // da rota (packages/<vendor>/<pacote>/...) antes do primeiro homônimo.
+    const routeFile = route.evidence[0]?.file ?? "";
+    const packageOf = (path: string): string =>
+      /^packages\/[^/]+\/([^/]+)\//.exec(path)?.[1] ?? "";
+    const candidates = codeUnits.filter((u) => u.name === route.controller);
+    const unit =
+      candidates.find(
+        (u) =>
+          packageOf(u.evidence[0]?.file ?? "") !== "" &&
+          packageOf(u.evidence[0]?.file ?? "") === packageOf(routeFile),
+      ) ?? candidates[0];
     const method = unit?.methods.find((m) => m.name === route.action);
     if (method?.returnsView && !viewToRoute.has(method.returnsView)) {
       viewToRoute.set(method.returnsView, route);

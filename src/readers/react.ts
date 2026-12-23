@@ -55,7 +55,17 @@ const KNOWN_PRIMITIVES = new Set([
 ]);
 
 function isKnownPrimitive(name: string): boolean {
-  return KNOWN_PRIMITIVES.has(name) || /Provider$/.test(name) || /Context$/.test(name);
+  if (KNOWN_PRIMITIVES.has(name) || /Provider$/.test(name) || /Context$/.test(name)) return true;
+  // Folhas de UI e primitivos de biblioteca (ícone, botão, skeleton,
+  // Transition/Dialog do Headless UI) não são seção da vitrine: em loja
+  // real eles inflavam a IR e geravam dezenas de perguntas falsas.
+  return (
+    /(Icon|Button|Skeleton|Spinner|Loading|Label|Badge|Avatar|Separator|Divider|Toast|Wrapper)$/.test(name) ||
+    /^Logo/.test(name) ||
+    /^(Transition|TransitionChild|Dialog|DialogPanel|DialogTitle|Popover|PopoverPanel|Menu|MenuItems|Listbox|Combobox|Disclosure|Tab|TabPanel|Toaster|Toast|Logo|Price|LoadingDots)$/.test(
+      name,
+    )
+  );
 }
 
 function dirname(path: string): string {
@@ -1020,7 +1030,7 @@ function readReact(context: ReaderContext): ReaderFragment {
   // Rota dinâmica sem entidade reconhecível (ex.: /[slug], /coisas/[id]).
   for (const candidate of kept) {
     if (candidate.dynamicSegments.length === 0) continue;
-    const recognizable = /(produtos?|products?|categorias?|categories|colecoes|collections|blog|paginas?|pages?)/.test(
+    const recognizable = /(produtos?|products?|categorias?|categories|colecoes|collections|blog|paginas?|pages?|search|busca)/.test(
       candidate.url,
     );
     if (!recognizable) {

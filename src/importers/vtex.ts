@@ -17,14 +17,19 @@ import type { StoreIrV1 } from "../store-ir-v1";
  * é persistido pelo chamador após cada item. Rodar de novo atualiza pelo
  * targetId gravado em vez de duplicar; após falha, retoma do item que faltou.
  *
- * HONESTIDADE: os payloads HTTP são modelos baseados nas APIs públicas da
- * VTEX e ainda NÃO foram validados contra uma conta VTEX real (homologação).
- * Trate a primeira execução real como validação assistida, conferindo cada
- * recurso na conta antes de confiar no restante.
+ * HONESTIDADE: endpoints e payloads foram conferidos contra a documentação
+ * oficial da VTEX em 2026-12-23 (ver docs/prova-real.md), mas ainda NÃO
+ * foram validados contra uma conta VTEX real (homologação). Pedido
+ * histórico não tem endpoint documentado de importação no OMS: o transporte
+ * HTTP recusa esse recurso em vez de chamar endpoint inventado; o payload
+ * segue no mock/dry-run para replay e reconciliação. Trate a primeira
+ * execução real como validação assistida, conferindo cada recurso na conta
+ * antes de confiar no restante.
  */
 
 export type VtexResource =
   | "categories"
+  | "brands"
   | "products"
   | "skus"
   | "prices"
@@ -35,13 +40,16 @@ export type VtexResource =
 
 export const VTEX_RESOURCE_ORDER: VtexResource[] = [
   "categories",
+  "brands",
   "products",
   "skus",
   "prices",
   "stock",
   "customers",
-  "orders",
   "coupons",
+  // Pedidos por último: sem importação documentada no OMS, a recusa honesta
+  // do transporte HTTP não pode bloquear o restante da migração.
+  "orders",
 ];
 
 export interface VtexUpsertResult {
@@ -105,6 +113,12 @@ interface ImportStep {
   buildPayload: (targetIdOf: (resource: VtexResource, sourceId: string) => string | undefined) => Record<string, unknown>;
 }
 
+/** IDs VTEX de catálogo são numéricos; mock usa string e passa intacto. */
+function numericId(value: string | undefined): number | string | null {
+  if (value === undefined) return null;
+  return /^\d+$/.test(value) ? Number(value) : value;
+}
+
 function buildSteps(ir: StoreIrV1): ImportStep[] {
   const data = ir.data;
   if (!data) {
@@ -123,14 +137,54 @@ function buildSteps(ir: StoreIrV1): ImportStep[] {
       label: category.name,
       buildPayload: (targetIdOf) => ({
         Name: category.name,
-        Slug: category.slug ?? category.name,
+        FatherCategoryId: category.parentId
+          ? numericId(targetIdOf("categories", category.parentId))
+          : null,
+        Title: category.name,
+        Description: "",
+        Keywords: category.slug ?? "",
         IsActive: true,
-        ...(category.parentId
-          ? { FatherCategoryId: targetIdOf("categories", category.parentId) ?? null }
-          : {}),
+        ShowInStoreFront: true,
+        ShowBrandFilter: true,
+        ActiveStoreFrontLink: true,
+        StockKeepingUnitSelectionMode: "SPECIFICATION",
+        Score: null,
       }),
     });
   }
+  // Produto VTEX exige marca associada para existir/indexar. A origem nem
+  // sempre traz marca por produto: cria uma marca com o nome da loja para
+  // revisar depois (aviso no relatório), em vez de produto sem marca.
+  const brandName = ir.store?.name ?? ir.source.projectName;
+  steps.push({
+    resource: "brands",
+    sourceId: "loja",
+    label: `marca ${brandName}`,
+    buildPayload: () => ({
+      Name: brandName,
+      Text: brandName,
+      Keywords: brandName,
+      SiteTitle: brandName,
+      Active: true,
+      MenuHome: true,
+      LinkId: brandName
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, ""),
+    }),
+  });
+  const categoryById = new Map(data.categories.map((c) => [c.id, c]));
+  const rootCategoryId = (id: string | undefined): string | undefined => {
+    let current = id ? categoryById.get(id) : undefined;
+    const seen = new Set<string>();
+    while (current?.parentId && !seen.has(current.id)) {
+      seen.add(current.id);
+      current = categoryById.get(current.parentId);
+    }
+    return current?.id;
+  };
   for (const product of data.products) {
     steps.push({
       resource: "products",
@@ -138,13 +192,24 @@ function buildSteps(ir: StoreIrV1): ImportStep[] {
       label: product.name,
       buildPayload: (targetIdOf) => ({
         Name: product.name,
+        DepartmentId: numericId(
+          rootCategoryId(product.categoryId)
+            ? targetIdOf("categories", rootCategoryId(product.categoryId) as string)
+            : undefined,
+        ),
+        CategoryId: numericId(
+          product.categoryId ? targetIdOf("categories", product.categoryId) : undefined,
+        ),
+        BrandId: numericId(targetIdOf("brands", "loja")),
         LinkId: product.slug ?? product.id,
-        Description: product.description ?? "",
-        CategoryId: product.categoryId
-          ? (targetIdOf("categories", product.categoryId) ?? null)
-          : null,
-        IsActive: true,
         RefId: product.slug ?? `produto-${product.id}`,
+        IsVisible: true,
+        Description: product.description ?? "",
+        DescriptionShort: product.description ?? "",
+        Title: product.name,
+        IsActive: true,
+        MetaTagDescription: product.description ?? "",
+        ShowWithoutStock: false,
       }),
     });
   }
@@ -154,10 +219,13 @@ function buildSteps(ir: StoreIrV1): ImportStep[] {
       sourceId: sku.id,
       label: sku.name,
       buildPayload: (targetIdOf) => ({
-        ProductId: targetIdOf("products", sku.productId) ?? null,
+        ProductId: numericId(targetIdOf("products", sku.productId)),
         Name: sku.name,
         RefId: sku.refId ?? sku.id,
-        IsActive: true,
+        // Criar SKU ativo retorna 400 na VTEX: criação nasce inativa com
+        // ActivateIfPossible; o transporte HTTP ajusta criação × update.
+        IsActive: false,
+        ActivateIfPossible: true,
       }),
     });
   }
@@ -171,7 +239,7 @@ function buildSteps(ir: StoreIrV1): ImportStep[] {
       label: `preço de ${sku.name}`,
       buildPayload: (targetIdOf) => ({
         skuId: targetIdOf("skus", sku.id) ?? null,
-        costPrice: listPrice,
+        // Sem custo inventado: só preço base e de lista.
         listPrice,
         basePrice,
       }),
@@ -195,13 +263,26 @@ function buildSteps(ir: StoreIrV1): ImportStep[] {
       sourceId: customer.id,
       // Label mascarado: relatório/log nunca mostram e-mail inteiro.
       label: `${customer.name} <${maskEmail(customer.email)}>`,
-      buildPayload: () => ({
-        email: customer.email,
-        firstName: customer.name,
-        ...(customer.document ? { document: customer.document } : {}),
-        ...(customer.phone ? { phone: customer.phone } : {}),
-        // Senha NÃO migra: cliente redefine no primeiro acesso.
-      }),
+      buildPayload: () => {
+        const parts = customer.name.trim().split(/\s+/);
+        const documentDigits = customer.document?.replace(/\D/g, "") ?? "";
+        return {
+          email: customer.email,
+          firstName: parts[0] ?? customer.name,
+          lastName: parts.slice(1).join(" "),
+          ...(customer.document
+            ? {
+                document: customer.document,
+                documentType: documentDigits.length === 14 ? "CNPJ" : "CPF",
+                isCorporate: documentDigits.length === 14,
+              }
+            : {}),
+          ...(customer.phone ? { phone: customer.phone } : {}),
+          isNewsletterOptIn: false,
+          localeDefault: "pt-BR",
+          // Senha NÃO migra: cliente redefine no primeiro acesso.
+        };
+      },
     });
   }
   for (const order of data.orders) {
@@ -232,11 +313,15 @@ function buildSteps(ir: StoreIrV1): ImportStep[] {
       sourceId: coupon.id,
       label: coupon.code,
       buildPayload: () => ({
+        // Cupom VTEX não carrega desconto: ele só funciona associado a uma
+        // promoção com o mesmo utmSource/utmCampaign. O desconto da origem
+        // fica registrado no relatório para criar a promoção correspondente.
+        utmSource: `storhe-${coupon.code.toLowerCase()}`,
+        utmCampaign: null,
         couponCode: coupon.code,
-        ...(coupon.percent !== undefined ? { discountPercent: coupon.percent } : {}),
-        ...(coupon.amount !== undefined ? { discountAmount: coupon.amount } : {}),
-        ...(coupon.expiresAt ? { expiration: coupon.expiresAt } : {}),
         isArchived: false,
+        maxItemsPerClient: null,
+        expirationIntervalPerUse: "00:00:00",
       }),
     });
   }
@@ -264,7 +349,11 @@ export async function runVtexImport(
   ) as ImportReport["totals"];
   const items: ImportItemResult[] = [];
   const warnings: string[] = [
-    "Payloads VTEX são modelos ainda não validados contra conta VTEX real; primeira execução real é validação assistida em homologação.",
+    "Payloads conferidos contra a documentação oficial VTEX em 2026-12-23, ainda não validados contra conta real; primeira execução real é validação assistida em homologação.",
+    "Marca criada com o nome da loja (origem sem marca por produto): revisar e associar as marcas reais antes da virada.",
+    "Cupom criado sem promoção associada não concede desconto: criar a promoção com o mesmo utmSource (storhe-<codigo>) e o desconto da origem.",
+    "SKU nasce inativo: ativação exige imagem associada, especificações e dimensões, que este importador ainda não sobe.",
+    "Pedido histórico não tem importação documentada no OMS: transporte HTTP recusa esse recurso; payload serve para replay/reconciliação.",
   ];
   if (!options.dryRun && !options.transport) {
     throw new Error("Execução real exige transporte (mock ou HTTP com credenciais de ambiente).");
@@ -488,27 +577,55 @@ export class VtexHttpTransport implements VtexTransport {
     resource: VtexResource,
     payload: Record<string, unknown>,
     existingTargetId: string | undefined,
-  ): { method: string; path: string; body: Record<string, unknown> } {
+  ): { method: string; url: string; body: Record<string, unknown>; accept?: string } {
+    const catalog = (path: string) => `${this.baseUrl}${path}`;
     switch (resource) {
       case "categories":
         return existingTargetId
-          ? { method: "PUT", path: `/api/catalog/pvt/category/${existingTargetId}`, body: payload }
-          : { method: "POST", path: "/api/catalog/pvt/category/", body: payload };
-      case "products":
+          ? {
+              method: "PUT",
+              url: catalog(`/api/catalog/pvt/category/${existingTargetId}`),
+              body: { ...payload, Id: numericId(existingTargetId) },
+            }
+          : { method: "POST", url: catalog("/api/catalog/pvt/category/"), body: payload };
+      case "brands":
         return existingTargetId
-          ? { method: "PUT", path: `/api/catalog/pvt/product/${existingTargetId}`, body: payload }
-          : { method: "POST", path: "/api/catalog/pvt/product/", body: payload };
+          ? {
+              method: "PUT",
+              url: catalog(`/api/catalog/pvt/brand/${existingTargetId}`),
+              body: { ...payload, Id: numericId(existingTargetId) },
+            }
+          : { method: "POST", url: catalog("/api/catalog/pvt/brand/"), body: payload };
+      case "products":
+        // Update de produto exige reenviar todos os campos com o Id,
+        // senão o que faltar é apagado.
+        return existingTargetId
+          ? {
+              method: "PUT",
+              url: catalog(`/api/catalog/pvt/product/${existingTargetId}`),
+              body: { ...payload, Id: numericId(existingTargetId) },
+            }
+          : { method: "POST", url: catalog("/api/catalog/pvt/product/"), body: payload };
       case "skus":
         return existingTargetId
-          ? { method: "PUT", path: `/api/catalog/pvt/stockkeepingunit/${existingTargetId}`, body: payload }
-          : { method: "POST", path: "/api/catalog/pvt/stockkeepingunit/", body: payload };
+          ? {
+              method: "PUT",
+              url: catalog(`/api/catalog/pvt/stockkeepingunit/${existingTargetId}`),
+              body: { ...payload, Id: numericId(existingTargetId), IsActive: true },
+            }
+          : {
+              method: "POST",
+              url: catalog("/api/catalog/pvt/stockkeepingunit/"),
+              body: { ...payload, IsActive: false, ActivateIfPossible: true },
+            };
       case "prices": {
+        // Preço base mora em api.vtex.com/pricing, não no host da loja.
         const skuId = String(payload["skuId"] ?? existingTargetId ?? "");
         return {
           method: "PUT",
-          path: `/api/pricing/pvt/sku/${skuId}/fixed/1`,
+          url: `https://api.vtex.com/${this.config.account}/pricing/prices/${skuId}`,
+          accept: "application/vnd.vtex.pricing.v3+json",
           body: {
-            costPrice: payload["costPrice"],
             listPrice: payload["listPrice"],
             basePrice: payload["basePrice"],
           },
@@ -517,8 +634,10 @@ export class VtexHttpTransport implements VtexTransport {
       case "stock": {
         const skuId = String(payload["skuId"] ?? existingTargetId ?? "");
         return {
-          method: "PUT",
-          path: `/api/logistics/pvt/inventory/skus/${skuId}/warehouses/${this.config.warehouseId}`,
+          method: "PATCH",
+          url: catalog(
+            `/api/logistics/pvt/inventory/skus/${skuId}/warehouses/${this.config.warehouseId}/quantity`,
+          ),
           body: {
             quantity: payload["quantity"],
             unlimitedQuantity: payload["unlimitedQuantity"] ?? false,
@@ -527,14 +646,23 @@ export class VtexHttpTransport implements VtexTransport {
       }
       case "customers":
         return existingTargetId
-          ? { method: "PATCH", path: `/api/dataentities/CL/documents/${existingTargetId}`, body: payload }
-          : { method: "POST", path: "/api/dataentities/CL/documents", body: payload };
+          ? {
+              method: "PATCH",
+              url: catalog(`/api/dataentities/CL/documents/${existingTargetId}`),
+              body: payload,
+            }
+          : { method: "POST", url: catalog("/api/dataentities/CL/documents"), body: payload };
       case "orders":
-        // Histórico de pedidos não tem importação simples no OMS: payload-modelo
-        // para validação assistida; pode exigir app/serviço próprio na conta.
-        return { method: "POST", path: "/api/oms/pvt/orders", body: payload };
+        // A documentação oficial não oferece importação de pedido histórico
+        // para dentro do OMS (integração de pedidos é VTEX → ERP). Recusar
+        // é honesto; chamar endpoint inventado fingiria migração.
+        throw new Error(
+          "Pedido histórico não tem endpoint documentado de importação no OMS VTEX. " +
+            "O restante da migração já entrou; histórico fica para replay/reconciliação " +
+            "ou app próprio na conta, decidido com o cliente.",
+        );
       case "coupons":
-        return { method: "POST", path: "/api/rnb/pvt/coupon/", body: payload };
+        return { method: "POST", url: catalog("/api/rnb/pvt/coupon/"), body: payload };
     }
   }
 
@@ -544,14 +672,14 @@ export class VtexHttpTransport implements VtexTransport {
     payload: Record<string, unknown>,
     existingTargetId: string | undefined,
   ): Promise<VtexUpsertResult> {
-    const { method, path, body } = this.route(resource, payload, existingTargetId);
-    const response = await this.fetchFn(`${this.baseUrl}${path}`, {
+    const { method, url, body, accept } = this.route(resource, payload, existingTargetId);
+    const response = await this.fetchFn(url, {
       method,
       headers: {
         "content-type": "application/json",
-        accept: "application/json",
-        "x-vtex-api-appkey": this.config.appKey,
-        "x-vtex-api-apptoken": this.config.appToken,
+        accept: accept ?? "application/json",
+        "X-VTEX-API-AppKey": this.config.appKey,
+        "X-VTEX-API-AppToken": this.config.appToken,
       },
       body: JSON.stringify(body),
     });
@@ -559,13 +687,15 @@ export class VtexHttpTransport implements VtexTransport {
     if (!response.ok) {
       // Nunca inclui headers/credencial no erro; corpo truncado para diagnóstico.
       throw new Error(
-        `VTEX ${method} ${path} respondeu ${response.status} para ${resource}:${sourceId}: ${text.slice(0, 300)}`,
+        `VTEX ${method} ${url} respondeu ${response.status} para ${resource}:${sourceId}: ${text.slice(0, 300)}`,
       );
     }
     let targetId = existingTargetId;
     try {
       const parsed = JSON.parse(text) as Record<string, unknown>;
-      const candidate = parsed["Id"] ?? parsed["id"] ?? parsed["DocumentId"] ?? parsed["documentId"];
+      // Master Data: DocumentId (sem prefixo) é o ID para PATCH/endereço;
+      // Id vem com prefixo "CL-" e quebraria a chamada seguinte.
+      const candidate = parsed["DocumentId"] ?? parsed["documentId"] ?? parsed["Id"] ?? parsed["id"];
       if (candidate !== undefined && candidate !== null) targetId = String(candidate);
     } catch {
       // Resposta sem JSON (ex.: 204): mantém o targetId conhecido.

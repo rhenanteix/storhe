@@ -16,7 +16,8 @@
     "serve": "npm run build --silent && node dist/src/cli.js serve",
     "verify:faststore": "tsc -p demo-output-faststore/faststore/tsconfig.json --noEmit && echo 'FastStore gerado compila (tsc --noEmit verde)'",
     "demo:frontends": "npm run build --silent && node dist/src/cli.js analyze fixtures/mini-loja-next --target faststore --out demo-output-next && node dist/src/cli.js analyze fixtures/mini-loja-nuxt --target faststore --out demo-output-nuxt && node dist/src/cli.js analyze fixtures/mini-loja-angular --target faststore --out demo-output-angular && tsc -p demo-output-next/faststore/tsconfig.json --noEmit && tsc -p demo-output-nuxt/faststore/tsconfig.json --noEmit && tsc -p demo-output-angular/faststore/tsconfig.json --noEmit && echo 'FastStore gerado das tres origens compila'",
-    "demo:rhe": "npm run build --silent && node dist/src/cli.js analyze fixtures/mini-loja-laravel --target faststore --dump fixtures/mini-loja-laravel/dump.sql --out demo-output-faststore && node dist/src/cli.js check demo-output-faststore/loja.rhe && node dist/src/cli.js compile demo-output-faststore/loja.rhe --out demo-output-faststore/store-ir-compilada.json && node dist/src/cli.js check examples/mini-loja.rhe"
+    "demo:rhe": "npm run build --silent && node dist/src/cli.js analyze fixtures/mini-loja-laravel --target faststore --dump fixtures/mini-loja-laravel/dump.sql --out demo-output-faststore && node dist/src/cli.js check demo-output-faststore/loja.rhe && node dist/src/cli.js compile demo-output-faststore/loja.rhe --out demo-output-faststore/store-ir-compilada.json && node dist/src/cli.js check examples/mini-loja.rhe",
+    "prova-real": "npm run build --silent && node scripts/prova-real.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

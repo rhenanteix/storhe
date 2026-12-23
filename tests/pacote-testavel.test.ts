@@ -143,8 +143,8 @@ test("importador mock: executa em ordem, idempotente na segunda rodada", async (
   });
   assert.equal(first.report.status, "concluido");
   const created = Object.values(first.report.totals).reduce((s, t) => s + t.created, 0);
-  assert.equal(created, 42); // 3 cat + 6 prod + 8 sku + 8 preços + 8 estoque + 3 clientes + 4 pedidos + 2 cupons
-  assert.equal(mock.store.size, 42);
+  assert.equal(created, 43); // 3 cat + 1 marca + 6 prod + 8 sku + 8 preços + 8 estoque + 3 clientes + 2 cupons + 4 pedidos
+  assert.equal(mock.store.size, 43);
   // Produto referencia a categoria já importada; SKU referencia o produto.
   const productPayload = mock.store.get("products:1")?.payload;
   assert.equal(productPayload?.["CategoryId"], mock.store.get("categories:1")?.targetId);
@@ -159,8 +159,8 @@ test("importador mock: executa em ordem, idempotente na segunda rodada", async (
   const created2 = Object.values(second.report.totals).reduce((s, t) => s + t.created, 0);
   const updated2 = Object.values(second.report.totals).reduce((s, t) => s + t.updated, 0);
   assert.equal(created2, 0);
-  assert.equal(updated2, 42);
-  assert.equal(mock.store.size, 42, "segunda rodada duplicou registro");
+  assert.equal(updated2, 43);
+  assert.equal(mock.store.size, 43, "segunda rodada duplicou registro");
 
   const markdown = renderImportReport(second.report, storeIr);
   assert.ok(markdown.includes("m***@exemplo.com.br"));
@@ -181,7 +181,7 @@ test("importador: falha no meio interrompe, estado retoma sem duplicar", async (
   assert.equal(first.report.status, "interrompido");
   assert.ok(saved.length > 0, "estado não foi persistido durante a execução");
   const doneBefore = Object.keys(first.state.entries).length;
-  assert.ok(doneBefore > 0 && doneBefore < 42);
+  assert.ok(doneBefore > 0 && doneBefore < 43);
 
   const resumed = await runVtexImport(storeIr, {
     transport: mock,
@@ -189,12 +189,12 @@ test("importador: falha no meio interrompe, estado retoma sem duplicar", async (
     dryRun: false,
   });
   assert.equal(resumed.report.status, "concluido");
-  assert.equal(mock.store.size, 42);
+  assert.equal(mock.store.size, 43);
   const createdResumed = Object.values(resumed.report.totals).reduce(
     (s, t) => s + t.created,
     0,
   );
-  assert.equal(createdResumed, 42 - doneBefore);
+  assert.equal(createdResumed, 43 - doneBefore);
 });
 
 test("importador: dry-run não chama transporte; sem dados recusa; estado de outro transporte recusa", async () => {
@@ -205,7 +205,7 @@ test("importador: dry-run não chama transporte; sem dados recusa; estado de out
   });
   assert.equal(dry.report.status, "planejado");
   const planned = Object.values(dry.report.totals).reduce((s, t) => s + t.planned, 0);
-  assert.equal(planned, 42);
+  assert.equal(planned, 43);
 
   const semDados = runFastStoreSlice(FIXTURE).storeIr;
   await assert.rejects(
@@ -251,7 +251,7 @@ test("importador HTTP: credencial só de ambiente e headers corretos sem vazar n
   assert.equal(result.action, "created");
   assert.ok(calls[0]?.url.startsWith("https://loja-exemplo.vtexcommercestable.com.br/"));
   const headers = calls[0]?.init.headers as Record<string, string>;
-  assert.equal(headers["x-vtex-api-appkey"], "chave-de-teste");
+  assert.equal(headers["X-VTEX-API-AppKey"], "chave-de-teste");
 
   const failing = new VtexHttpTransport(
     config,
@@ -355,7 +355,7 @@ test("CLI import: dry-run por padrão e --execute sem credencial recusa explican
       { cwd: ROOT, encoding: "utf8" },
     );
     assert.ok(dry.includes("dry-run"));
-    assert.ok(dry.includes("planejados=42"));
+    assert.ok(dry.includes("planejados=43"));
 
     const env = { ...process.env };
     delete env["VTEX_ACCOUNT"];

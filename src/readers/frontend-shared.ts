@@ -164,10 +164,14 @@ function interactionKind(hay: string, method: string): { kind: IrInteraction["ki
   if (/cep|frete|shipping|calcular.*prazo/.test(hay)) {
     return { kind: "shipping-calculator", description: "Cálculo de frete e prazo por CEP" };
   }
-  if (/carrinho|cart|comprar|add-to-cart|adicionar/.test(hay)) {
+  if (/carrinho|cart|comprar|add-to-cart|addtocart|addcartitem|additem|adicionar/.test(hay)) {
     return { kind: "add-to-cart", description: "Adicionar ao carrinho / comprar" };
   }
-  if (/busca|search|pesquisar/.test(hay) && method === "GET") {
+  // searchParams (query string) não é busca: exige sinal de campo/ação.
+  if (
+    /busca|pesquisar|type="search"|placeholder="[^"]*search|name="(q|query|search)"/.test(hay) &&
+    method === "GET"
+  ) {
     return { kind: "search", description: "Busca de produtos" };
   }
   if (/categoria|ordenar|filtr|filter|sort/.test(hay)) {
@@ -188,6 +192,7 @@ export function interactionsFromMarkup(
   file: string,
   fullContent: string,
   baseIndex: number,
+  context = "",
 ): IrInteraction[] {
   const interactions: IrInteraction[] = [];
   const seen = new Set<string>();
@@ -208,7 +213,7 @@ export function interactionsFromMarkup(
       /\(ngSubmit\)=["']([^"']*)["']/.exec(attrs)?.[1];
     const method = (/\bmethod=["']([^"']*)["']/i.exec(attrs)?.[1] ?? "GET").toUpperCase();
     const fields = fieldNamesOf(inner);
-    const hay = `${action ?? ""} ${attrs} ${fields.join(" ")} ${stripMarkup(inner)}`.toLowerCase();
+    const hay = `${context} ${action ?? ""} ${attrs} ${fields.join(" ")} ${stripMarkup(inner)}`.toLowerCase();
     const { kind, description } = interactionKind(hay, method);
     const interaction: IrInteraction = {
       kind,
@@ -368,7 +373,7 @@ export function classifyFrontendSection(
     };
   }
   if (
-    /hero|banner|destaque|shelf|vitrine|depoimento|testimonial|review|faq|newsletter|grade|grid|product-card|produto-card|card|produto-detalhe|product-detail|detalhe|galeria|gallery|preco|price|buy|comprar|relacionad|related|categoria|category|colecao|collection|promo|oferta|beneficio|vantagen/.test(
+    /hero|banner|destaque|shelf|vitrine|depoimento|testimonial|review|faq|newsletter|grade|grid|carousel|product-card|produto-card|card|produto-detalhe|product-detail|detalhe|galeria|gallery|preco|price|buy|comprar|relacionad|related|categoria|category|colecao|collection|promo|oferta|beneficio|vantagen|variant|variacao|breadcrumb|pagination|paginacao|wishlist|compare|prose|modal|drawer|dialog|accordion|toolbar|dropdown|quantity|description|descricao/.test(
       n,
     )
   ) {
@@ -436,6 +441,7 @@ export function finalizeFrontendPages(
           sectionDraft.file,
           sectionDraft.sourceContent ?? sectionDraft.html,
           sectionDraft.sourceContent ? sectionDraft.index : 0,
+          sectionDraft.name,
         ),
         confidence,
         evidence: [
@@ -531,10 +537,28 @@ export function finalizeFrontendPages(
     }
   }
 
+  const sectionQuestions = questions.filter((q) => q.id.startsWith("q:section:"));
+  const otherQuestions = questions.filter((q) => !q.id.startsWith("q:section:"));
+  if (sectionQuestions.length > 15) {
+    otherQuestions.push({
+      id: "q:sections-sem-correspondencia",
+      topic: "sections:sem-correspondencia",
+      question:
+        `${sectionQuestions.length} seções/componentes não têm correspondência óbvia no FastStore ` +
+        `(ex.: ${sectionQuestions.slice(0, 8).map((q) => q.topic.split(":").pop()).join(", ")}). ` +
+        "Quais viram componente customizado, quais usam seção padrão e quais saem da loja nova?",
+      reason: "Classificação de componente com confiança baixa em escala; revisão humana em lote.",
+      confidence: 0.5,
+      evidence: sectionQuestions.slice(0, 8).flatMap((q) => q.evidence),
+    });
+  } else {
+    otherQuestions.push(...sectionQuestions);
+  }
+
   return {
     pages: pages.sort((a, b) => a.id.localeCompare(b.id)),
     sections,
-    questions: questions.sort((a, b) => a.id.localeCompare(b.id)),
+    questions: otherQuestions.sort((a, b) => a.id.localeCompare(b.id)),
   };
 }
 
@@ -583,6 +607,33 @@ export function parseDesignTokens(files: ScannedFile[]): DesignTokens {
         tokens.fonts["principal"] =
           fontFamily[1].replace(/var\([^)]*\)/g, "").replace(/\$[a-zA-Z0-9-]+/g, "").trim() ||
           fontFamily[1].trim();
+      }
+    }
+    if (/\.(tsx|jsx|ts|js)$/.test(file.path)) {
+      // Fonte declarada no layout: next/font/google (Inter) ou geist.
+      const googleFont = /from\s+["']next\/font\/google["']/.exec(file.content);
+      if (googleFont) {
+        const imported = /import\s*\{([^}]+)\}\s*from\s*["']next\/font\/google["']/.exec(
+          file.content,
+        );
+        const name = imported?.[1]?.split(",")[0]?.trim().split(/\s+as\s+/)[0];
+        if (name && !tokens.fonts["principal"]) {
+          tokens.fonts["principal"] = name.replace(/_/g, " ");
+          tokens.evidence.push({
+            file: file.path,
+            line: lineAt(file.content, googleFont.index),
+            detail: `Fonte next/font/google: ${name}`,
+          });
+        }
+      }
+      const geist = /from\s+["']geist\/font\/(sans|mono)["']/.exec(file.content);
+      if (geist && !tokens.fonts["principal"]) {
+        tokens.fonts["principal"] = geist[1] === "mono" ? "Geist Mono" : "Geist Sans";
+        tokens.evidence.push({
+          file: file.path,
+          line: lineAt(file.content, geist.index),
+          detail: "Fonte Geist (geist/font)",
+        });
       }
     }
     if (/tailwind\.config\.(js|ts|mjs|cjs)$/.test(file.path)) {
@@ -646,6 +697,16 @@ const KNOWN_SERVICES: Array<{
   { name: "Hotjar", category: "analytics", pattern: /hotjar/i },
   { name: "Sentry", category: "other", pattern: /sentry/i },
   { name: "ViaCEP", category: "shipping", pattern: /viacep/i },
+  // Plataforma de origem headless: a vitrine já consome outra plataforma.
+  { name: "Shopify Storefront API", category: "other", pattern: /shopify|myshopify/i },
+  { name: "VTEX", category: "other", pattern: /\bvtex\b/i },
+  { name: "WooCommerce", category: "other", pattern: /woocommerce/i },
+  { name: "Magento", category: "other", pattern: /magento/i },
+  { name: "Saleor", category: "other", pattern: /saleor/i },
+  { name: "Medusa", category: "other", pattern: /medusa/i },
+  { name: "Contentful", category: "other", pattern: /contentful/i },
+  { name: "Sanity", category: "other", pattern: /\bsanity\b/i },
+  { name: "Strapi", category: "other", pattern: /strapi/i },
 ];
 
 function envKeyNames(content: string): string[] {

@@ -59,7 +59,7 @@ export function detectStack(files: ScannedFile[]): StackInfo {
     const deps = depNames(manifest, ["require", "require-dev"]);
     deps.forEach((d) => dependencies.add(d));
     if (deps.includes("laravel/framework")) frameworks.add("Laravel");
-    if (deps.some((d) => d.startsWith("symfony/"))) frameworks.add("Symfony");
+    if (deps.includes("symfony/framework-bundle")) frameworks.add("Symfony");
     if (deps.some((d) => d.includes("magento"))) frameworks.add("Magento");
     if (deps.some((d) => d.includes("woocommerce"))) frameworks.add("WooCommerce");
     const require = manifest?.["require"];
@@ -169,7 +169,7 @@ function detectEntities(files: ScannedFile[]): Entity[] {
       continue;
     }
     // Migrations: Schema::create('produtos', ...) + $table->string('nome')
-    if (file.path.includes("migrations/") && file.path.endsWith(".php")) {
+    if (/[Mm]igrations\//.test(file.path) && file.path.endsWith(".php")) {
       for (const create of file.content.matchAll(/Schema::create\(\s*'([a-zA-Z0-9_]+)'/g)) {
         const table = create[1];
         if (!table) continue;
@@ -220,7 +220,7 @@ function detectRoutes(files: ScannedFile[]): RouteInfo[] {
   };
 
   for (const file of files) {
-    if (/(^|\/)routes\/[a-zA-Z0-9_-]+\.php$/.test(file.path)) {
+    if (/(^|\/)[Rr]outes\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.php$/.test(file.path)) {
       for (const m of file.content.matchAll(/Route::(get|post|put|patch|delete|any)\(\s*'([^']+)'/g)) {
         if (m[1] && m[2]) add(m[1], m[2], file.path, "Rota Laravel");
       }
@@ -248,7 +248,7 @@ function detectViews(files: ScannedFile[]): ViewInfo[] {
   const views: ViewInfo[] = [];
   for (const file of files) {
     if (file.path.endsWith(".blade.php")) {
-      const name = file.path.replace(/^.*resources\/views\//, "").replace(/\.blade\.php$/, "");
+      const name = file.path.replace(/^.*[Rr]esources\/views\//, "").replace(/\.blade\.php$/, "");
       views.push({
         name,
         technology: "blade",
@@ -298,7 +298,7 @@ function detectRules(files: ScannedFile[]): BusinessRule[] {
       /\.(ts|js)$/.test(f.path),
   );
   for (const file of codeFiles) {
-    if (file.path.includes("migrations/")) continue;
+    if (/[Mm]igrations\//.test(file.path)) continue;
     for (const { kind, pattern } of RULE_SIGNALS) {
       const match = pattern.exec(file.content) ?? pattern.exec(file.path);
       if (!match) continue;
@@ -344,7 +344,7 @@ const INTEGRATION_PATTERNS: Array<{
   { name: "Algolia", category: "search", pattern: /algolia/i },
   { name: "Elasticsearch", category: "search", pattern: /elasticsearch|opensearch/i },
   { name: "Amazon S3", category: "storage", pattern: /aws[_-]?sdk|s3[_-]?bucket|league\/flysystem-aws/i },
-  { name: "Twilio/WhatsApp", category: "messaging", pattern: /twilio|whatsapp/i },
+  { name: "Twilio/WhatsApp", category: "messaging", pattern: /twilio|whatsapp[^a-z]{0,20}(api|business|cloud)|wa\.me/i },
   { name: "Sentry", category: "other", pattern: /sentry/i },
 ];
 
