@@ -1,0 +1,29 @@
+:root {
+  --cor-primaria: #14532d;
+  --cor-secundaria: #f59e0b;
+  --cor-fundo: #fffaf0;
+  --cor-texto: #1f2937;
+  --fonte-principal: "Inter", Arial, sans-serif;
+  --raio-borda: 12px;
+  --espacamento-secao: 48px;
+}
+
+body {
+  background: var(--cor-fundo);
+  color: var(--cor-texto);
+  font-family: var(--fonte-principal);
+}
+
+.topo { background: var(--cor-primaria); border-radius: 0 0 var(--raio-borda) var(--raio-borda); }
+.botao { background: var(--cor-secundaria); border-radius: var(--raio-borda); padding: 12px 24px; }
+.hero { padding: var(--espacamento-secao) 24px; }
+.grade-produtos { display: grid; gap: 16px; grid-template-columns: repeat(2, 1fr); }
+
+@media (min-width: 768px) {
+  .grade-produtos { grid-template-columns: repeat(3, 1fr); }
+}
+
+@media (min-width: 1200px) {
+  .grade-produtos { grid-template-columns: repeat(4, 1fr); }
+  .hero { padding: 80px 24px; }
+}

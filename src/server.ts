@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, statSync } from "node:fs";
 import { analyzeProject } from "./analyze";
+import { runFastStoreSlice } from "./faststore-slice";
 import type { Target } from "./types";
 
 /**
@@ -65,12 +66,24 @@ export function createAppServer(): Server {
             sendJson(res, 400, { error: "Informe \"path\": caminho local do projeto a analisar." });
             return;
           }
-          if (target !== "shopify" && target !== "vtex") {
-            sendJson(res, 400, { error: "Informe \"target\": \"shopify\" ou \"vtex\"." });
+          if (target !== "shopify" && target !== "vtex" && target !== "faststore") {
+            sendJson(res, 400, { error: "Informe \"target\": \"shopify\", \"vtex\" ou \"faststore\"." });
             return;
           }
           if (!existsSync(path) || !statSync(path).isDirectory()) {
             sendJson(res, 400, { error: "Caminho não existe ou não é uma pasta." });
+            return;
+          }
+          if (target === "faststore") {
+            const slice = runFastStoreSlice(path);
+            sendJson(res, 200, {
+              target,
+              storeIr: slice.storeIr,
+              validation: slice.validation,
+              artifacts: slice.artifacts,
+              summary: slice.summary,
+              reportMarkdown: slice.reportMarkdown,
+            });
             return;
           }
           const result = analyzeProject(path, target as Target);

@@ -2,6 +2,7 @@ node_modules/
 dist/
 demo-output/
 demo-output-vtex/
+demo-output-faststore/
 .env
 .env.*
 !.env.example

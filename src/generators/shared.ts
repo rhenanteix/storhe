@@ -31,7 +31,7 @@ export function mapStorefrontPath(path: string, target: "shopify" | "vtex"): str
   }
   // VTEX: URLs de produto/categoria costumam manter o slug; o padrão
   // /slug/p é o mais comum para produto.
-  if (/^produtos?$/.test(head)) return rest.length ? `${tail}/p` : "/";
+  if (/^produtos?$/.test(head)) return rest.length ? `${tail}/p` : "/produtos";
   if (/^categorias?$/.test(head)) return tail || "/";
   return path;
 }

@@ -1,20 +1,24 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { analyzeProject } from "./analyze";
+import { runFastStoreSlice } from "./faststore-slice";
 import { startServer } from "./server";
 import type { Target } from "./types";
 
 /**
  * CLI do motor de migração.
- *   analyze <pasta> --target shopify|vtex [--out pasta]
+ *   analyze <pasta> --target shopify|vtex|faststore [--out pasta]
  *   serve [--port 3333]
+ *
+ * --target faststore roda a fatia vertical Laravel+Blade → VTEX/FastStore
+ * (Store IR v1 + seções/páginas TSX + plano VTEX dry-run + paridade).
  */
 
 function usage(): void {
   console.log(
     [
       "Uso:",
-      "  node dist/src/cli.js analyze <pasta-do-projeto> --target shopify|vtex [--out pasta-de-saida]",
+      "  node dist/src/cli.js analyze <pasta-do-projeto> --target shopify|vtex|faststore [--out pasta-de-saida]",
       "  node dist/src/cli.js serve [--port 3333]",
       "",
       "Exemplo (demo): npm run demo",
@@ -37,13 +41,38 @@ function runAnalyze(args: string[]): number {
     usage();
     return 1;
   }
-  if (target !== "shopify" && target !== "vtex") {
-    console.error("Informe --target shopify ou --target vtex.");
+  if (target !== "shopify" && target !== "vtex" && target !== "faststore") {
+    console.error("Informe --target shopify, vtex ou faststore.");
     return 1;
   }
   if (!existsSync(projectPath) || !statSync(projectPath).isDirectory()) {
     console.error(`Pasta não encontrada: ${projectPath}`);
     return 1;
+  }
+
+  if (target === "faststore") {
+    const result = runFastStoreSlice(projectPath);
+    if (out) {
+      mkdirSync(out, { recursive: true });
+      for (const artifact of result.artifacts) {
+        const destination = join(out, artifact.filename);
+        mkdirSync(dirname(destination), { recursive: true });
+        writeFileSync(destination, artifact.content);
+      }
+      console.log(
+        `Fatia FastStore gerada em ${out}/ (store-ir-v1.json, relatorio-paridade.md + ${result.artifacts.length} artefatos no total)`,
+      );
+    } else {
+      console.log(result.reportMarkdown);
+    }
+    const s = result.summary;
+    console.log(
+      `Resumo ${result.storeIr.source.projectName} → faststore: ` +
+        `${s.pages} páginas, ${s.sections} seções, ${s.rules} regras, ${s.routes} rotas, ` +
+        `${s.models} models, ${s.tables} tabelas, ${s.artifacts} artefatos, ` +
+        `${s.questions} perguntas para humano | IR ${result.storeIr.version} válida, plano VTEX em dry-run (sem chamada real)`,
+    );
+    return 0;
   }
 
   const { plan, reportMarkdown } = analyzeProject(projectPath, target as Target);

@@ -37,6 +37,8 @@ const READABLE_EXTENSIONS = [
   ".vue",
   ".json",
   ".sql",
+  ".css",
+  ".scss",
 ];
 
 export interface ScannedFile {

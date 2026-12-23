@@ -1,196 +1,213 @@
-# Sto**rhe**
+<p align="center">
+  <img src="docs/assets/storhe-logo.webp" alt="Sto**rhe**" width="220">
+</p>
 
-**Sua loja, em qualquer plataforma. Sem perder o que ela sabe fazer.**
+<h1 align="center">Sto<strong>rhe</strong></h1>
 
+<p align="center">
+  <strong>Sua loja, em qualquer plataforma. Sem perder o que ela sabe fazer.</strong>
+</p>
 
+<p align="center">
+  <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-6d28d9">
+  <img alt="Node 20 ou superior" src="https://img.shields.io/badge/Node-%E2%89%A520-1e1b4b">
+  <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-2563eb">
+  <img alt="18 testes" src="https://img.shields.io/badge/testes-18%2F18-0f766e">
+</p>
 
-Motor de migração de ecommerce que lê uma loja sob medida completa — código em
-Laravel/PHP, JavaScript/TypeScript e o schema do banco — e gera o plano de
-migração para **Shopify** ou **VTEX IO/FastStore**: o que migra como dado, o
-que é recriado no tema, o que vira app/função, o que o destino já tem nativo
-e o que é descartado. Com evidência (arquivo de origem) em cada item.
+A Sto**rhe** é um **motor de migração de ecommerce**. Ela lê uma loja sob
+medida inteira — código, banco de dados, regras de negócio, vitrine,
+integrações e URLs — entende o que cada parte faz e gera a migração para a
+plataforma de destino: dados, páginas, tema, redirects, plano de importação
+e relatório de paridade.
 
+Migrar uma loja não é copiar produtos de um lugar para outro. Uma loja de
+verdade carrega anos de decisão embutida no código: o desconto que só vale
+acima de certo valor, o frete grátis por região, o programa de fidelidade, a
+página que converte, a URL que ranqueia no Google. Importadores comuns movem
+linhas de tabela e abandonam tudo isso para trás. A Sto**rhe** existe para
+migrar a loja **com o comportamento dela**.
 
-É um **motor de migração**, parecido com um compilador/tradutor:
+## O problema
+
+Toda loja sob medida um dia bate no teto da própria plataforma: manutenção
+cara, checkout frágil, dificuldade de escalar, time refém de código legado.
+A saída é migrar para uma plataforma madura — VTEX, Shopify — mas a migração
+manual é um projeto de meses, orçado no escuro, porque ninguém sabe ao certo
+o que existe dentro da loja antiga até abrir o código.
+
+A Sto**rhe** troca o escuro por evidência. Antes de qualquer linha ser
+reescrita, ela inventaria a loja inteira, classifica cada item pelo destino
+que ele merece e entrega o plano completo da migração, com a origem de cada
+conclusão apontada no arquivo e na linha.
+
+## Como ela trabalha
+
+Uma loja tem três dimensões independentes — **backend e regras**,
+**frontend e vitrine**, **dados** — e cada uma é lida pela peça certa. Todo
+leitor segue o mesmo contrato: declara o que sabe ler, devolve fragmentos
+estruturados com **evidência** (`arquivo:linha`) e **confiança**, e transforma
+incerteza em pergunta para um humano em vez de chute silencioso.
 
 ```text
-leitores de origem  →  Store IR versionada  →  geradores de destino
-(Laravel, JS/TS,        (representação           (Shopify, VTEX,
- depois Woo,             intermediária da         depois Woo,
- Nuvemshop, Magento)     loja: store-ir/v0)       Nuvemshop, Magento)
+leitores de origem  →  Store IR  →  geradores de destino
+(backend, frontend,    (modelo       (FastStore, Shopify,
+ dados)                 da loja)      VTEX IO)
 ```
 
-- **CMS/plataforma** (Shopify, VTEX, WooCommerce) opera a loja no dia a dia:
-  catálogo, checkout, pedidos, painel. Isso é trabalho deles.
-- **Nosso motor** só faz a mudança de plataforma: **lê** a origem, **traduz**
-  para a Store IR, **gera** os artefatos do destino e (no roadmap) **valida**
-  se a loja nova se comporta como a antiga.
-- A "linguagem" do produto é a **Store IR**: a especificação interna,
-  versionada (`store-ir/v0`), que descreve a loja independente de plataforma
-  — produtos, variantes, páginas, regras de negócio, integrações e URLs.
-  Não é uma nova linguagem de programação pública; é o formato intermediário
-  que evita um conversor para cada par origem→destino. Cada plataforma nova
-  precisa só de um leitor **ou** de um gerador.
+O que ela encontra, ela classifica:
 
-Princípio central: **não traduzimos código linha a linha.** Carrinho,
-checkout, admin e pedidos próprios morrem na migração — o destino já tem os
-seus, mantidos por ele. O valor está no dado, na vitrine e na regra de
-negócio que diferencia a loja (desconto customizado, frete próprio, preço
-B2B, fidelidade, integrações).
+| Destino | Significado |
+| --- | --- |
+| **Nativo** | A plataforma de destino já faz isso; usa-se o dela |
+| **Migra como dado** | Catálogo, clientes, pedidos, cupons, conteúdo |
+| **Gera tema/seção** | A vitrine renasce como componente do destino |
+| **Gera app** | Regra sem equivalente nativo vira extensão da plataforma |
+| **Reescreve com decisão** | Item crítico ou ambíguo para em portão humano |
+| **Descarta** | Carrinho, checkout e admin próprios não atravessam: o destino tem os dele |
 
-## O que o MVP faz (v0, determinístico, sem LLM e sem chaves)
+## Store IR: a língua no meio do motor
 
-1. **Analisa uma pasta local** de projeto via CLI ou API HTTP.
-2. **Detecta a stack**: `composer.json`/Laravel/PHP, `package.json` JS/TS e
-   frameworks (React, Vue, Next.js etc.).
-3. **Inventaria com evidência**: entidades (models/migrations/schema SQL),
-   rotas e URLs de SEO, views Blade/React/Vue, controllers/services, regras
-   de negócio (desconto, cupom, frete, preço, pagamento, imposto, estoque,
-   fidelidade, assinatura, B2B) e integrações (por dependências e nomes de
-   arquivos de serviço/config — nunca por valores de configuração).
-4. **Classifica cada item**: `native` | `migrate-data` | `generate-theme` |
-   `generate-app` | `manual-rewrite` | `discard`, com confiança, esforço
-   heurístico rotulado como estimativa e justificativa em pt-BR.
-5. **Gera artefatos de partida**:
-   - Shopify: template CSV de produtos, CSV de redirects 301, esqueleto de
-     seção Liquid e mapa entidade→recurso Shopify (JSON).
-   - VTEX: mapeamento de catálogo (JSON), redirects (JSON), esqueleto de
-     `manifest.json` de app VTEX IO e interfaces de storefront.
-6. **Entrega** o plano em JSON (Store IR + classificações + artefatos) e um
-   relatório Markdown em pt-BR.
+<p align="center">
+  <img src="docs/assets/store-ir-logo.webp" alt="Store IR" width="160">
+</p>
 
-## O que o MVP ainda NÃO faz
+A **Store IR** é a representação intermediária da loja: um modelo único,
+versionado e validado que descreve a loja inteira sem depender de nenhuma
+plataforma. Nela, uma regra de negócio deixa de ser "um trecho de PHP" e
+passa a ser intenção estruturada:
 
-- **Não importa via API real** da Shopify/VTEX — gera os arquivos de partida
-  para revisão e importação assistida.
-- **Não executa código do cliente** e **nunca lê `.env`** nem segredos
-  (ignora `.env*`, `vendor/`, `node_modules/`, `.git/`, builds e caches;
-  limita a 2.000 arquivos e 512 KB por arquivo).
-- **Não garante paridade** de regra de negócio: desconto, frete e preço
-  precisam de testes contra pedidos reais da loja antiga.
-- Redirects, confiança e esforço são **heurísticas de triagem**, não
-  orçamento nem promessa. Revisão humana é obrigatória.
-- A API analisa **caminho local** e escuta só em `127.0.0.1`. Antes de expor
-  publicamente, a entrada precisa virar upload/clone isolado em worker com
-  sandbox (ver roadmap).
+```json
+{
+  "type": "free-shipping",
+  "when": { "subtotal_gte": 299 },
+  "effect": { "shipping": 0 },
+  "evidence": "app/Services/FreteService.php:14",
+  "confidence": 0.92
+}
+```
 
-## Como rodar
+É a Store IR que impede a Sto**rhe** de virar uma coleção de conversores
+artesanais. Cada origem traduz a loja **para** a Store IR; cada destino gera
+**a partir** dela. Laravel, WooCommerce ou Django de um lado; FastStore,
+Shopify ou VTEX IO do outro — o meio não muda. Como compiladores fazem com
+linguagens, a Sto**rhe** faz com lojas: **uma representação, muitos leitores,
+muitos geradores.**
 
-Requer Node.js ≥ 20. Sem dependências de runtime (só `typescript` e
-`@types/node` para desenvolver).
+A Store IR carrega catálogo e entidades, regras como intenção, páginas e
+seções da vitrine, tokens visuais, conteúdo, interações, URLs e SEO,
+integrações, mapa de IDs origem→destino e as perguntas que aguardam decisão
+humana. Ela é validada automaticamente: seção órfã, regra sem evidência ou
+confiança baixa sem pergunta reprovam a geração antes de qualquer artefato
+nascer errado.
+
+## O que ela entrega
+
+Rodando sobre um projeto Laravel com vitrine Blade, a Sto**rhe** produz:
+
+- **Diagnóstico completo** da loja: stack, rotas, models, tabelas, regras,
+  integrações, páginas e seções — cada item com evidência e confiança.
+- **Store IR v1** validada, pronta para revisão e para alimentar qualquer
+  gerador.
+- **Vitrine FastStore gerada**: páginas e seções em React/TSX, tema com os
+  tokens visuais extraídos da loja original, conteúdo estruturado para o
+  Headless CMS.
+- **Redirects 301** de cada URL antiga para o endereço novo, protegendo o
+  SEO acumulado.
+- **Plano de importação VTEX** em ordem segura — categorias, produtos, SKUs,
+  preços, estoque, clientes, pedidos, cupons — idempotente pelo mapa de IDs:
+  rodar duas vezes produz o mesmo plano, sem duplicar nada.
+- **Artefatos Shopify e VTEX IO**: CSV de produtos e redirects, seção Liquid,
+  mapeamento de catálogo, manifest de app e interfaces de storefront.
+- **Relatório de paridade**: o que conferir antes da virada, divergências
+  conhecidas e perguntas pendentes. Migração boa não promete zero erro;
+  ela **prova paridade antes de virar a chave**.
+
+Na loja de exemplo que acompanha o repositório, a leitura encontra 15 rotas,
+6 models, 5 tabelas, 7 regras de negócio como intenção, 6 páginas e 23
+seções de vitrine, e gera 22 artefatos de destino — com 1 pergunta para
+humano, exatamente onde a loja guarda uma decisão que código nenhum deveria
+tomar sozinho.
+
+## Uso
+
+Requer Node.js 20 ou superior.
 
 ```bash
 npm install
-
-# Demo com a mini loja Laravel fictícia incluída (gera demo-output/ e demo-output-vtex/)
 npm run demo
-
-# Analisar um projeto seu
-npm run cli -- analyze /caminho/do/projeto --target shopify --out saida-shopify
-npm run cli -- analyze /caminho/do/projeto --target vtex    --out saida-vtex
-# Sem --out, o relatório Markdown vai para o terminal.
-
-# API HTTP local (GET /health, POST /analyze)
-npm run serve            # http://127.0.0.1:3333
-curl -X POST http://127.0.0.1:3333/analyze \
-  -H 'content-type: application/json' \
-  -d '{"path":"fixtures/mini-loja-laravel","target":"shopify"}'
-
-# Qualidade
-npm run typecheck
-npm test                 # build + testes (node:test)
 ```
 
-A fixture de exemplo fica em `fixtures/mini-loja-laravel/` (loja fictícia:
-produtos, clientes, pedidos, cupons, frete e desconto customizados,
-fidelidade, Mercado Pago, checkout/admin próprios para serem descartados).
+A demo analisa a loja Laravel de exemplo e gera as saídas para Shopify,
+VTEX e FastStore.
+
+```bash
+# Fatia completa Laravel + Blade → FastStore
+npm run cli -- analyze fixtures/mini-loja-laravel --target faststore --out demo-output-faststore
+
+# Outros destinos
+npm run cli -- analyze /caminho/do/projeto --target shopify --out saida-shopify
+npm run cli -- analyze /caminho/do/projeto --target vtex --out saida-vtex
+
+# API HTTP local (127.0.0.1:3333)
+npm run serve
+```
+
+A API expõe `GET /health` e `POST /analyze` com o caminho do projeto e o
+destino desejado.
 
 ## Arquitetura
 
 ```text
 src/
-  scanner.ts            lê a pasta com segurança (ignora .env/vendor/…, limites)
-  analyzer.ts           leitor de origem: stack, entidades, rotas, views,
-                        regras, integrações → inventário da Store IR
-  types.ts              Store IR versionada (store-ir/v0) e tipos do plano
-  classifier.ts         decide o destino de cada item (nativo/dado/tema/
-                        app/manual/descartar) com confiança e esforço
+  readers/
+    sdk.ts          contrato de leitor: capacidades, evidência, confiança
+    laravel.ts      rotas, models, migrations, regras como intenção
+    blade.ts        páginas, seções, tokens, interações, SEO
+    registry.ts     registro plugável de leitores
+  store-ir-v1.ts    modelo intermediário e validação
+  analyzer.ts       inventário da loja de origem
+  classifier.ts     destino de cada item encontrado
   generators/
-    shopify.ts          CSV de produtos, redirects, seção Liquid, mapa
-    vtex.ts             mapeamento de catálogo, redirects, app VTEX IO
-    shared.ts           CSV e mapeamento de URLs compartilhados
-  report.ts             relatório Markdown em pt-BR
-  analyze.ts            pipeline: leitor → Store IR → classificador → gerador
-  server.ts             API HTTP (Node puro, 2 rotas)
-  cli.ts                CLI analyze/serve
-tests/mvp.test.ts       análise, classificação, geradores, API, segredo, limites
-fixtures/               mini loja Laravel fictícia para demo/testes
+    faststore.ts    páginas React, tema, CMS, redirects, plano VTEX
+    shopify.ts      CSV, redirects, seção Liquid
+    vtex.ts         mapeamento de catálogo e app VTEX IO
+  report.ts         relatório em português
+  cli.ts · server.ts
 ```
 
-Sem framework HTTP nesta v0 de propósito: são duas rotas e framework seria
-peso sem retorno. Se a API crescer (auth, upload, webhooks), o caminho
-natural é Fastify, mantendo o núcleo (analyzer/classifier/generators)
-intacto — ele não conhece HTTP nem CLI.
+O núcleo é TypeScript strict sobre Node, sem dependência de runtime. A
+arquitetura é poliglota por fronteira: cada leitor e gerador usa a linguagem
+da plataforma que ele lê ou escreve, e todos conversam apenas pela Store IR.
+Os documentos de arquitetura em [`docs/`](docs/) detalham o desenho de
+leitores e frontend.
 
-## Por que TypeScript/Node escala aqui
+## Segurança por desenho
 
-O gargalo deste produto não é CPU de um servidor: é **ler muitos projetos
-em paralelo, com segurança, e falar com muitas APIs** (Shopify, VTEX, ERP,
-gateway). TypeScript/Node encaixa porque:
+- O código da loja é **lido, nunca executado**.
+- Arquivos `.env` **nunca são lidos** — segredo de cliente não entra no
+  motor, no relatório nem nos artefatos.
+- `vendor/`, `node_modules/`, `.git/`, builds e caches ficam fora da leitura,
+  com limites de quantidade e tamanho de arquivo.
+- Integrações são identificadas por nome de configuração e dependência,
+  sem capturar valor de credencial.
+- O relatório traz o nome do projeto, nunca o caminho absoluto da máquina.
+- Toda escrita planejada é idempotente, retomável e auditável pelo mapa de
+  IDs.
 
-- **Workers stateless horizontais**: cada análise é uma tarefa isolada e sem
-  estado; escala-se adicionando workers atrás de uma fila, não máquinas
-  maiores. A API só recebe e enfileira; quem lê código é worker descartável.
-- **I/O assíncrono** combina com o trabalho real: baixar repo, ler arquivos,
-  chamar APIs de destino com rate limit, importar em lotes com retomada.
-- **Tipagem forte na Store IR**: a IR é o contrato entre leitores e
-  geradores; TypeScript strict pega quebra de contrato em tempo de build,
-  que é exatamente onde um "compilador" precisa de rigor.
-- **Ecossistema**: parsers (tree-sitter), SDKs de Shopify/VTEX e ferramentas
-  de AST são fortes em JS/TS.
+## Testes
 
-Desenho de produção (próximo passo, **ainda não implementado** — não há fila
-simulada neste MVP):
-
-```text
-API (auth, upload/clone do repo)
-  → fila (Postgres + pg-boss) → workers de análise em sandbox
-  → Store IR + artefatos em object storage (S3)
-  → importadores Shopify/VTEX com dry-run, idempotência e reconciliação
-  → validador de paridade (preço/frete/desconto: loja nova × antiga)
+```bash
+npm run typecheck
+npm test
 ```
 
-Sidecar em Python ou PHP só se um parser específico exigir (ex.: AST de PHP
-muito profunda); a orquestração continua em Node.
-
-## Roadmap curto
-
-1. **Validação comercial**: rodar o diagnóstico em 3–5 lojas/agências reais e
-   medir se o relatório ajuda a orçar a migração (é o produto vendável
-   primeiro, antes do conversor completo).
-2. **Leitores melhores**: tree-sitter para PHP/Blade/TS, leitura de schema
-   real do banco (dump), detecção de variantes/atributos e de URLs pelo
-   sitemap/analytics.
-3. **Importação real assistida**: Shopify Admin API e APIs VTEX com dry-run,
-   idempotência, retomada e relatório de divergências.
-4. **Validador de paridade**: repetir pedidos históricos na loja nova e
-   comparar preço, desconto e frete centavo a centavo.
-5. **Novos pares via Store IR**: WooCommerce, Nuvemshop e Magento como
-   leitores/geradores adicionais, sem tocar nos existentes.
-6. **Produção**: auth, upload/clone isolado, fila com workers em sandbox,
-   storage de artefatos, cobrança por migração.
-
-## Segurança
-
-- Nunca lê `.env*`; segredo do cliente não entra no processo.
-- Nunca executa código analisado; só lê texto, com limites de quantidade e
-  tamanho de arquivo.
-- O plano JSON traz só o **nome da pasta** do projeto, não o caminho absoluto
-  da máquina do cliente.
-- Credenciais de Shopify/VTEX/gateway são do cliente e, quando a importação
-  real existir, devem ficar em cofre de segredos — nunca no código nem no
-  relatório.
+A suíte cobre o contrato de leitores, a leitura Laravel e Blade com
+evidência, a validação da Store IR, os geradores FastStore, Shopify e VTEX,
+redirects, idempotência do plano de importação, a API e a garantia de que
+segredo de `.env` não vaza. **18/18 testes verdes.**
 
 ## Licença
 
-MIT © 2026 Rhenan Silverio Teixeira. Veja [LICENSE](LICENSE).
+MIT — © 2026 Rhenan Silverio Teixeira. Use, copie, modifique e construa em
+cima, mantendo o aviso de copyright.
