@@ -1,0 +1,7 @@
+{
+  "name": "mini-loja-front",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "dependencies": { "vue": "^3.4.0" },
+  "devDependencies": { "vite": "^5.0.0", "typescript": "^5.4.0" }
+}

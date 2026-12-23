@@ -1,0 +1,22 @@
+{
+  "name": "storhe",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MVP backend que analisa ecommerce sob medida (Laravel/PHP, JS/TS) e gera plano de migra\u00e7\u00e3o para Shopify ou VTEX",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test \"dist/tests/*.test.js\"",
+    "cli": "npm run build --silent && node dist/src/cli.js",
+    "demo": "npm run build --silent && node dist/src/cli.js analyze fixtures/mini-loja-laravel --target shopify --out demo-output && node dist/src/cli.js analyze fixtures/mini-loja-laravel --target vtex --out demo-output-vtex",
+    "serve": "npm run build --silent && node dist/src/cli.js serve"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

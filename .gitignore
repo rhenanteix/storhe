@@ -1,0 +1,8 @@
+node_modules/
+dist/
+demo-output/
+demo-output-vtex/
+.env
+.env.*
+!.env.example
+*.log
