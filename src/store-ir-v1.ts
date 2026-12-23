@@ -221,6 +221,121 @@ export interface DesignTokens {
   evidence: EvidenceRef[];
 }
 
+/**
+ * Dados reais lidos do dump do banco (dimensão "dados").
+ * Minimização: colunas sensíveis (senha/hash/token) são descartadas na
+ * leitura e nunca entram aqui. E-mail/documento de cliente existem porque a
+ * importação precisa deles — relatórios e logs sempre mascaram, e o JSON da
+ * IR com dados deve ser tratado como arquivo sensível (não commitar).
+ */
+export interface IrDataMapping {
+  entity: string;
+  table: string;
+  /** campo da IR → coluna de origem */
+  columns: Record<string, string>;
+  confidence: number;
+  evidence: EvidenceRef[];
+}
+
+export interface IrCategory {
+  id: string;
+  name: string;
+  slug?: string;
+  parentId?: string;
+  confidence: number;
+  evidence: EvidenceRef[];
+}
+
+export interface IrProduct {
+  id: string;
+  name: string;
+  slug?: string;
+  description?: string;
+  categoryId?: string;
+  price: number;
+  pricePromo?: number;
+  stock: number;
+  image?: string;
+  confidence: number;
+  evidence: EvidenceRef[];
+}
+
+export interface IrSku {
+  id: string;
+  productId: string;
+  name: string;
+  refId?: string;
+  price?: number;
+  stock?: number;
+  /** true quando sintetizado (produto sem tabela de variações). */
+  synthesized: boolean;
+  confidence: number;
+  evidence: EvidenceRef[];
+}
+
+export interface IrCustomer {
+  id: string;
+  name: string;
+  email: string;
+  document?: string;
+  phone?: string;
+  confidence: number;
+  evidence: EvidenceRef[];
+}
+
+export interface IrCoupon {
+  id: string;
+  code: string;
+  percent?: number;
+  amount?: number;
+  expiresAt?: string;
+  confidence: number;
+  evidence: EvidenceRef[];
+}
+
+export interface IrOrderItem {
+  id: string;
+  orderId: string;
+  productId?: string;
+  skuId?: string;
+  name?: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface IrOrder {
+  id: string;
+  customerId?: string;
+  status: string;
+  total: number;
+  discount: number;
+  shipping: number;
+  createdAt?: string;
+  items: IrOrderItem[];
+  confidence: number;
+  evidence: EvidenceRef[];
+}
+
+export interface IrData {
+  source: {
+    /** Só o nome do arquivo do dump, nunca caminho absoluto. */
+    file: string;
+    tablesFound: number;
+    rowsRead: number;
+    /** Colunas sensíveis descartadas (tabela.coluna, sem valores). */
+    droppedSensitiveColumns: string[];
+  };
+  mappings: IrDataMapping[];
+  categories: IrCategory[];
+  products: IrProduct[];
+  skus: IrSku[];
+  customers: IrCustomer[];
+  coupons: IrCoupon[];
+  orders: IrOrder[];
+  counts: Record<string, number>;
+  warnings: string[];
+}
+
 export interface IdMapEntry {
   sourceKind: string;
   sourceId: string;
@@ -258,6 +373,8 @@ export interface StoreIrV1 {
     seo: Array<{ url: string; title?: string; metaDescription?: string; pageId: string }>;
   };
   idMap: { entries: IdMapEntry[]; note: string };
+  /** Presente quando um dump foi lido (--dump). Ausente no diagnóstico só de código. */
+  data?: IrData;
   questions: HumanQuestion[];
 }
 
@@ -383,6 +500,63 @@ export function validateStoreIrV1(ir: StoreIrV1): IrValidation {
     if (idMapKeys.has(key)) errors.push(`Mapa de IDs duplicado para ${key}.`);
     idMapKeys.add(key);
     if (!entry.strategy) errors.push(`Mapa de IDs ${key} sem estratégia de idempotência.`);
+  }
+
+  if (ir.data) {
+    const data = ir.data;
+    const checkRecords = (
+      label: string,
+      records: Array<{ id: string; confidence: number; evidence: EvidenceRef[] }>,
+    ): void => {
+      const seen = new Set<string>();
+      for (const record of records) {
+        if (seen.has(record.id)) errors.push(`Dados: ${label} duplicado id=${record.id}.`);
+        seen.add(record.id);
+        checkConfidence(errors, `Dados ${label} ${record.id}`, record.confidence);
+        checkEvidence(errors, `Dados ${label} ${record.id}`, record.evidence);
+      }
+    };
+    checkRecords("categoria", data.categories);
+    checkRecords("produto", data.products);
+    checkRecords("sku", data.skus);
+    checkRecords("cliente", data.customers);
+    checkRecords("cupom", data.coupons);
+    checkRecords("pedido", data.orders);
+
+    const productIds = new Set(data.products.map((p) => p.id));
+    const categoryIds = new Set(data.categories.map((c) => c.id));
+    const customerIds = new Set(data.customers.map((c) => c.id));
+    for (const product of data.products) {
+      if (product.categoryId && !categoryIds.has(product.categoryId)) {
+        warnings.push(`Produto ${product.id} aponta para categoria inexistente ${product.categoryId}.`);
+      }
+      if (!(product.price >= 0)) errors.push(`Produto ${product.id} com preço inválido (${product.price}).`);
+    }
+    for (const sku of data.skus) {
+      if (!productIds.has(sku.productId)) {
+        errors.push(`SKU ${sku.id} referencia produto inexistente ${sku.productId}.`);
+      }
+    }
+    for (const order of data.orders) {
+      if (order.customerId && !customerIds.has(order.customerId)) {
+        warnings.push(`Pedido ${order.id} aponta para cliente inexistente ${order.customerId}.`);
+      }
+    }
+    // Senha/hash/token nunca pode ter entrado na IR, nem por acidente.
+    const sensitiveKey = /senha|password|passwd|hash|token|secret/i;
+    const scanKeys = (label: string, value: unknown): void => {
+      if (Array.isArray(value)) {
+        value.forEach((item) => scanKeys(label, item));
+      } else if (typeof value === "object" && value !== null) {
+        for (const [key, inner] of Object.entries(value)) {
+          if (sensitiveKey.test(key) && key !== "droppedSensitiveColumns") {
+            errors.push(`Dados: chave sensível "${key}" presente em ${label}, proibido.`);
+          }
+          scanKeys(label, inner);
+        }
+      }
+    };
+    scanKeys("data", data);
   }
 
   for (const question of ir.questions) {

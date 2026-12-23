@@ -7,3 +7,4 @@ demo-output-faststore/
 .env.*
 !.env.example
 *.log
+.tmp-faststore-preview-*/

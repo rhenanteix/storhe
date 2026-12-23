@@ -74,8 +74,21 @@ export function createAppServer(): Server {
             sendJson(res, 400, { error: "Caminho não existe ou não é uma pasta." });
             return;
           }
+          const dumpPath = input["dumpPath"];
+          if (dumpPath !== undefined && typeof dumpPath !== "string") {
+            sendJson(res, 400, { error: "\"dumpPath\" deve ser o caminho local do dump .sql." });
+            return;
+          }
+          if (dumpPath && target !== "faststore") {
+            sendJson(res, 400, { error: "\"dumpPath\" alimenta a fatia faststore; use target \"faststore\"." });
+            return;
+          }
+          if (dumpPath && (!existsSync(dumpPath) || !statSync(dumpPath).isFile())) {
+            sendJson(res, 400, { error: "Dump não encontrado no caminho informado." });
+            return;
+          }
           if (target === "faststore") {
-            const slice = runFastStoreSlice(path);
+            const slice = runFastStoreSlice(path, dumpPath ? { dumpPath } : {});
             sendJson(res, 200, {
               target,
               storeIr: slice.storeIr,

@@ -1,4 +1,5 @@
 import type { Artifact } from "../types";
+import { maskEmail } from "../readers/mysql-dump";
 import type { IrPage, IrSection, StoreIrV1 } from "../store-ir-v1";
 import { mapStorefrontPath, toCsv } from "./shared";
 
@@ -45,7 +46,7 @@ function renderSectionTsx(section: IrSection): string {
     `// Classificação: ${section.classification} — ${section.rationale}`,
     `// Evidência: ${section.evidence.map((e) => `${e.file}:${e.line}`).join(", ")}`,
     `// Revisar layout, acessibilidade e dados reais antes de publicar.`,
-    `import { tokens } from "../theme/tokens";`,
+    `import { tokens } from "../../theme/tokens";`,
     "",
     `export interface ${name}Props {`,
     `  title?: string;`,
@@ -157,7 +158,7 @@ function renderPageTsx(ir: StoreIrV1, page: IrPage): string {
     `export default function ${pageName}() {`,
     `  return (`,
     `    <main>`,
-    body || `      <h1>${page.h1 ?? page.view}</h1>`,
+    body || `      <h1>{${tsxString(page.h1 ?? page.view)}}</h1>`,
     `    </main>`,
     `  );`,
     `}`,
@@ -312,6 +313,9 @@ function buildImportPlan(ir: StoreIrV1): Record<string, unknown> {
         expiration: "{{cupons.validade}}",
       }, `Regras detectadas para recriar: ${ir.rules.map((r) => r.title).join("; ") || "nenhuma"}.`),
     ],
+    dataCounts: ir.data ? ir.data.counts : null,
+    executable:
+      "Este plano é executável pelo comando import (dry-run por padrão; --execute com credenciais VTEX só de ambiente, ou --mock para teste). Payloads são modelos ainda não validados contra conta VTEX real.",
     idMap: ir.idMap,
     reconciliation: [
       "Contagens origem × destino por recurso (categorias, produtos, SKUs, clientes, pedidos).",
@@ -376,6 +380,28 @@ export function renderParityReport(ir: StoreIrV1): string {
     );
   }
   lines.push(`- Integrações: ${ir.backend.integrations.map((i) => i.name).join(", ") || "nenhuma"}`);
+  if (ir.data) {
+    const c = ir.data.counts;
+    lines.push(
+      `- Dados reais do dump \`${ir.data.source.file}\`: ${c["categories"] ?? 0} categorias, ` +
+        `${c["products"] ?? 0} produtos, ${c["skus"] ?? 0} SKUs, ${c["customers"] ?? 0} clientes, ` +
+        `${c["orders"] ?? 0} pedidos (${c["orderItems"] ?? 0} itens), ${c["coupons"] ?? 0} cupons ` +
+        `(${ir.data.source.rowsRead} linhas lidas, ${ir.data.source.tablesFound} tabelas).`,
+    );
+    if (ir.data.source.droppedSensitiveColumns.length > 0) {
+      lines.push(
+        `- Colunas sensíveis descartadas na leitura (valores nunca entraram na IR): ${ir.data.source.droppedSensitiveColumns.join(", ")}.`,
+      );
+    }
+    for (const customer of ir.data.customers.slice(0, 10)) {
+      lines.push(`  - cliente ${customer.name} <${maskEmail(customer.email)}>`);
+    }
+    for (const warning of ir.data.warnings) {
+      lines.push(`  - aviso do dump: ${warning}`);
+    }
+  } else {
+    lines.push("- Dados reais: dump não informado nesta análise (use --dump caminho.sql).");
+  }
   lines.push("");
   lines.push("## O que conferir antes da virada (paridade provada)");
   lines.push("");
@@ -404,12 +430,98 @@ export function renderParityReport(ir: StoreIrV1): string {
   lines.push("## Limites honestos desta fatia");
   lines.push("");
   lines.push("- Leitura Laravel/Blade é heurística textual em TypeScript, **não** AST de PHP: o worker PHP (nikic/php-parser) pluga depois pelo mesmo contrato de leitor.");
-  lines.push("- Nenhuma API real da VTEX foi chamada: importação é plano dry-run com payloads-modelo.");
-  lines.push("- Dados reais do banco não foram lidos: campos vêm de models/migrations; valores vêm do dump na importação assistida.");
+  lines.push("- Nenhuma API real da VTEX foi chamada nesta análise: o importador executa com --execute e credenciais de ambiente, mas os payloads são modelos ainda não validados contra conta VTEX real.");
+  lines.push(
+    ir.data
+      ? "- Dados vieram do dump informado; o JSON da IR com dados contém e-mail/documento de clientes e deve ser tratado como arquivo sensível (senha/hash foram descartados na leitura)."
+      : "- Dados reais do banco não foram lidos nesta análise: campos vêm de models/migrations; valores entram com --dump.",
+  );
+  lines.push("- O preview FastStore gerado compila e renderiza isolado; isso não prova integração com o starter FastStore oficial nem compra em homologação.");
   lines.push("- Componentes TSX gerados são ponto de partida revisável, não vitrine final aprovada.");
   lines.push("");
   return lines.join("\n");
 }
+
+function pageComponentName(page: IrPage): string {
+  return page.type === "home"
+    ? "HomePage"
+    : page.type === "plp"
+      ? "ProductListingPage"
+      : page.type === "pdp"
+        ? "ProductDetailPage"
+        : page.type === "content"
+          ? "InstitutionalPage"
+          : `${pascal(page.view)}Page`;
+}
+
+/**
+ * Preview mínimo verificável: compila com tsc e renderiza HTML no servidor
+ * com produtos reais do dump (quando houver). Prova que o TSX gerado compila
+ * e renderiza isolado — NÃO prova integração com o starter FastStore oficial
+ * nem com conta VTEX, que exige homologação real.
+ */
+function renderPreviewTsx(ir: StoreIrV1): string {
+  const pages = ir.presentation.pages.filter((p) => p.classification !== "discard");
+  const pageNames = [...new Set(pages.map(pageComponentName))];
+  const shelf = ir.presentation.sections.find(
+    (s) =>
+      s.classification === "generated-section" &&
+      /destaque|shelf|vitrine|grade|produto/.test(s.name.toLowerCase()),
+  );
+  const shelfName = shelf ? sectionComponentName(shelf) : undefined;
+  const products = (ir.data?.products ?? []).slice(0, 8).map((p) => ({
+    id: p.id,
+    name: p.name,
+    price: p.pricePromo ?? p.price,
+    href: p.slug ? `/${p.slug}/p` : `/produto-${p.id}/p`,
+  }));
+  const lines: string[] = [
+    `// Preview de verificação gerado pela Sto**rhe**: compila (tsc) e renderiza`,
+    `// HTML com dados reais do dump. Não é a vitrine final nem prova integração`,
+    `// com o starter FastStore oficial — isso se valida em homologação VTEX.`,
+    `import { createElement } from "react";`,
+    `import { renderToStaticMarkup } from "react-dom/server";`,
+    ...pageNames.map((name) => `import ${name} from "./pages/${name}";`),
+  ];
+  if (shelfName) {
+    lines.push(`import { ${shelfName} } from "./components/sections/${shelfName}";`);
+  }
+  lines.push(
+    "",
+    `export const previewProducts = ${JSON.stringify(products, null, 2)};`,
+    "",
+    `export function renderPreviewHtml(): string {`,
+    `  return renderToStaticMarkup(`,
+    `    createElement(`,
+    `      "div",`,
+    `      null,`,
+    ...pageNames.map((name) => `      createElement(${name}),`),
+    ...(shelfName
+      ? [`      createElement(${shelfName}, { products: previewProducts }),`]
+      : []),
+    `    ),`,
+    `  );`,
+    `}`,
+    "",
+  );
+  return lines.join("\n");
+}
+
+const PREVIEW_TSCONFIG = {
+  compilerOptions: {
+    target: "ES2022",
+    lib: ["ES2022", "DOM"],
+    jsx: "react-jsx",
+    module: "ESNext",
+    moduleResolution: "Bundler",
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    forceConsistentCasingInFileNames: true,
+    types: [] as string[],
+  },
+  include: ["src"],
+};
 
 export function generateFastStore(ir: StoreIrV1): Artifact[] {
   const artifacts: Artifact[] = [];
@@ -450,6 +562,20 @@ export function generateFastStore(ir: StoreIrV1): Artifact[] {
       content: renderPageTsx(ir, page),
     });
   }
+
+  artifacts.push({
+    filename: "faststore/src/preview.tsx",
+    contentType: "text/plain",
+    description:
+      "Preview de verificação: renderiza as páginas geradas com produtos do dump (compila e renderiza isolado; não é o starter oficial).",
+    content: renderPreviewTsx(ir),
+  });
+  artifacts.push({
+    filename: "faststore/tsconfig.json",
+    contentType: "application/json",
+    description: "tsconfig do preview: prova com tsc --noEmit que o TSX gerado compila.",
+    content: JSON.stringify(PREVIEW_TSCONFIG, null, 2) + "\n",
+  });
 
   const tokens = renderTokens(ir);
   artifacts.push({

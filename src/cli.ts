@@ -1,24 +1,41 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { analyzeProject } from "./analyze";
 import { runFastStoreSlice } from "./faststore-slice";
+import {
+  MockVtexTransport,
+  VtexHttpTransport,
+  emptyImportState,
+  renderImportReport,
+  runVtexImport,
+  vtexConfigFromEnv,
+  type ImportState,
+  type VtexTransport,
+} from "./importers/vtex";
 import { startServer } from "./server";
+import type { StoreIrV1 } from "./store-ir-v1";
 import type { Target } from "./types";
 
 /**
  * CLI do motor de migração.
- *   analyze <pasta> --target shopify|vtex|faststore [--out pasta]
+ *   analyze <pasta> --target shopify|vtex|faststore [--dump dump.sql] [--out pasta]
+ *   import --target vtex --ir store-ir-v1.json [--state estado.json]
+ *          [--report relatorio.md] [--dry-run | --execute [--mock]]
  *   serve [--port 3333]
  *
- * --target faststore roda a fatia vertical Laravel+Blade → VTEX/FastStore
- * (Store IR v1 + seções/páginas TSX + plano VTEX dry-run + paridade).
+ * --target faststore roda a fatia Laravel+Blade → VTEX/FastStore; com --dump
+ * a Store IR ganha os dados reais do banco (senha/hash descartados).
+ * import é dry-run por padrão; --execute exige credenciais VTEX só de
+ * variáveis de ambiente (VTEX_ACCOUNT/VTEX_APP_KEY/VTEX_APP_TOKEN), ou
+ * --mock para executar contra o transporte em memória (teste/demo).
  */
 
 function usage(): void {
   console.log(
     [
       "Uso:",
-      "  node dist/src/cli.js analyze <pasta-do-projeto> --target shopify|vtex|faststore [--out pasta-de-saida]",
+      "  node dist/src/cli.js analyze <pasta-do-projeto> --target shopify|vtex|faststore [--dump dump.sql] [--out pasta-de-saida]",
+      "  node dist/src/cli.js import --target vtex --ir store-ir-v1.json [--state estado.json] [--report relatorio.md] [--dry-run | --execute [--mock]]",
       "  node dist/src/cli.js serve [--port 3333]",
       "",
       "Exemplo (demo): npm run demo",
@@ -35,6 +52,7 @@ function runAnalyze(args: string[]): number {
   const projectPath = args[0];
   const target = argValue(args, "--target");
   const out = argValue(args, "--out");
+  const dump = argValue(args, "--dump");
 
   if (!projectPath || projectPath.startsWith("--")) {
     console.error("Informe a pasta do projeto a analisar.");
@@ -49,9 +67,17 @@ function runAnalyze(args: string[]): number {
     console.error(`Pasta não encontrada: ${projectPath}`);
     return 1;
   }
+  if (dump && target !== "faststore") {
+    console.error("--dump hoje alimenta a fatia faststore (Store IR v1 com dados). Use --target faststore.");
+    return 1;
+  }
+  if (dump && (!existsSync(dump) || !statSync(dump).isFile())) {
+    console.error(`Dump não encontrado: ${dump}`);
+    return 1;
+  }
 
   if (target === "faststore") {
-    const result = runFastStoreSlice(projectPath);
+    const result = runFastStoreSlice(projectPath, dump ? { dumpPath: dump } : {});
     if (out) {
       mkdirSync(out, { recursive: true });
       for (const artifact of result.artifacts) {
@@ -66,11 +92,16 @@ function runAnalyze(args: string[]): number {
       console.log(result.reportMarkdown);
     }
     const s = result.summary;
+    const dataSummary = s.dataCounts
+      ? ` | dados do dump: ${s.dataCounts["categories"] ?? 0} categorias, ${s.dataCounts["products"] ?? 0} produtos, ` +
+        `${s.dataCounts["skus"] ?? 0} SKUs, ${s.dataCounts["customers"] ?? 0} clientes, ` +
+        `${s.dataCounts["orders"] ?? 0} pedidos, ${s.dataCounts["coupons"] ?? 0} cupons`
+      : "";
     console.log(
       `Resumo ${result.storeIr.source.projectName} → faststore: ` +
         `${s.pages} páginas, ${s.sections} seções, ${s.rules} regras, ${s.routes} rotas, ` +
         `${s.models} models, ${s.tables} tabelas, ${s.artifacts} artefatos, ` +
-        `${s.questions} perguntas para humano | IR ${result.storeIr.version} válida, plano VTEX em dry-run (sem chamada real)`,
+        `${s.questions} perguntas para humano${dataSummary} | IR ${result.storeIr.version} válida`,
     );
     return 0;
   }
@@ -103,10 +134,106 @@ function runAnalyze(args: string[]): number {
   return 0;
 }
 
+function loadImportState(path: string | undefined, transportName: string): ImportState {
+  if (path && existsSync(path)) {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as ImportState;
+    if (parsed.version !== 1 || parsed.target !== "vtex" || typeof parsed.entries !== "object") {
+      throw new Error(`Arquivo de estado inválido: ${path}`);
+    }
+    return parsed;
+  }
+  return emptyImportState(transportName);
+}
+
+function saveImportState(path: string, state: ImportState): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n");
+  renameSync(tmp, path);
+}
+
+async function runImport(args: string[]): Promise<number> {
+  const target = argValue(args, "--target");
+  const irPath = argValue(args, "--ir");
+  const statePath = argValue(args, "--state");
+  const reportPath = argValue(args, "--report");
+  const execute = args.includes("--execute");
+  const mock = args.includes("--mock");
+  const dryRun = !execute;
+
+  if (target !== "vtex") {
+    console.error("Informe --target vtex (único importador executável hoje).");
+    return 1;
+  }
+  if (!irPath || !existsSync(irPath)) {
+    console.error("Informe --ir caminho/store-ir-v1.json gerado pela análise com --dump.");
+    return 1;
+  }
+  if (args.includes("--dry-run") && execute) {
+    console.error("Use --dry-run ou --execute, não os dois.");
+    return 1;
+  }
+
+  let transport: VtexTransport | undefined;
+  if (execute && mock) {
+    transport = new MockVtexTransport();
+  } else if (execute) {
+    try {
+      transport = new VtexHttpTransport(vtexConfigFromEnv());
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      return 1;
+    }
+  }
+
+  const ir = JSON.parse(readFileSync(irPath, "utf8")) as StoreIrV1;
+  const state = loadImportState(statePath, transport?.name ?? "dry-run");
+  const { report } = await runVtexImport(ir, {
+    ...(transport ? { transport } : {}),
+    state,
+    dryRun,
+    ...(statePath && !dryRun
+      ? { saveState: (s: ImportState) => saveImportState(statePath, s) }
+      : {}),
+  });
+
+  const markdown = renderImportReport(report, ir);
+  if (reportPath) {
+    mkdirSync(dirname(reportPath), { recursive: true });
+    writeFileSync(reportPath, markdown);
+    console.log(`Relatório de importação em ${reportPath}`);
+  } else {
+    console.log(markdown);
+  }
+  const sum = (key: "created" | "updated" | "planned" | "errors"): number =>
+    Object.values(report.totals).reduce((acc, t) => acc + t[key], 0);
+  console.log(
+    `Importação VTEX (${report.mode}, transporte ${report.transport}): status ${report.status} | ` +
+      `criados=${sum("created")} atualizados=${sum("updated")} planejados=${sum("planned")} erros=${sum("errors")}`,
+  );
+  return report.status === "interrompido" ? 1 : 0;
+}
+
 function main(): void {
   const [command, ...args] = process.argv.slice(2);
   if (command === "analyze") {
-    process.exitCode = runAnalyze(args);
+    try {
+      process.exitCode = runAnalyze(args);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (command === "import") {
+    runImport(args)
+      .then((code) => {
+        process.exitCode = code;
+      })
+      .catch((error: unknown) => {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+      });
     return;
   }
   if (command === "serve") {

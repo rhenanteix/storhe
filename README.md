@@ -12,7 +12,7 @@
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-6d28d9">
   <img alt="Node 20 ou superior" src="https://img.shields.io/badge/Node-%E2%89%A520-1e1b4b">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-2563eb">
-  <img alt="18 testes" src="https://img.shields.io/badge/testes-18%2F18-0f766e">
+  <img alt="30 testes" src="https://img.shields.io/badge/testes-30%2F30-0f766e">
 </p>
 
 A Sto**rhe** é um **motor de migração de ecommerce**. Ela lê uma loja sob
@@ -114,9 +114,22 @@ Rodando sobre um projeto Laravel com vitrine Blade, a Sto**rhe** produz:
   Headless CMS.
 - **Redirects 301** de cada URL antiga para o endereço novo, protegendo o
   SEO acumulado.
-- **Plano de importação VTEX** em ordem segura — categorias, produtos, SKUs,
-  preços, estoque, clientes, pedidos, cupons — idempotente pelo mapa de IDs:
-  rodar duas vezes produz o mesmo plano, sem duplicar nada.
+- **Dados reais do banco**: com o dump MySQL da loja, a Store IR ganha
+  categorias, produtos, SKUs, preços, estoque, clientes, pedidos com itens e
+  cupons — mapeados por heurística com evidência e confiança, pergunta para
+  humano quando o mapeamento é ambíguo, e colunas de senha/hash/token
+  descartadas na leitura, sem nunca entrar em artefato.
+- **Importador VTEX executável** em ordem de dependência — categorias,
+  produtos, SKUs, preços, estoque, clientes, pedidos, cupons — dry-run por
+  padrão, idempotente pelo mapa de IDs e retomável pelo estado persistido:
+  rodar duas vezes atualiza em vez de duplicar, e uma falha no meio retoma
+  de onde parou. Os payloads HTTP são modelos das APIs públicas da VTEX,
+  ainda não validados contra uma conta VTEX real: a primeira execução real
+  é validação assistida em homologação, conferindo recurso a recurso.
+- **Preview FastStore verificável**: o TSX gerado compila com `tsc --noEmit`
+  e renderiza HTML no servidor com os produtos reais do dump. Compilar e
+  renderizar isolado não é o mesmo que estar validado dentro do starter
+  FastStore oficial com conta VTEX — essa prova é a homologação.
 - **Artefatos Shopify e VTEX IO**: CSV de produtos e redirects, seção Liquid,
   mapeamento de catálogo, manifest de app e interfaces de storefront.
 - **Relatório de paridade**: o que conferir antes da virada, divergências
@@ -124,10 +137,13 @@ Rodando sobre um projeto Laravel com vitrine Blade, a Sto**rhe** produz:
   ela **prova paridade antes de virar a chave**.
 
 Na loja de exemplo que acompanha o repositório, a leitura encontra 15 rotas,
-6 models, 5 tabelas, 7 regras de negócio como intenção, 6 páginas e 23
-seções de vitrine, e gera 22 artefatos de destino — com 1 pergunta para
+6 models, 7 tabelas, 7 regras de negócio como intenção, 6 páginas e 23
+seções de vitrine, e gera 24 artefatos de destino — com 1 pergunta para
 humano, exatamente onde a loja guarda uma decisão que código nenhum deveria
-tomar sozinho.
+tomar sozinho. Com o dump de exemplo, entram 3 categorias, 6 produtos,
+8 SKUs, 3 clientes, 4 pedidos com 7 itens e 2 cupons; a importação contra o
+transporte mock cria 42 registros e a segunda rodada atualiza os mesmos 42,
+sem duplicar nenhum.
 
 ## Uso
 
@@ -138,12 +154,26 @@ npm install
 npm run demo
 ```
 
-A demo analisa a loja Laravel de exemplo e gera as saídas para Shopify,
-VTEX e FastStore.
+A demo analisa a loja Laravel de exemplo, gera as saídas para Shopify, VTEX
+e FastStore com o dump de exemplo, executa a importação contra o transporte
+mock e prova que o FastStore gerado compila.
 
 ```bash
-# Fatia completa Laravel + Blade → FastStore
-npm run cli -- analyze fixtures/mini-loja-laravel --target faststore --out demo-output-faststore
+# Fatia completa Laravel + Blade → FastStore, com dados reais do dump
+npm run cli -- analyze fixtures/mini-loja-laravel --target faststore --dump fixtures/mini-loja-laravel/dump.sql --out demo-output-faststore
+
+# Importação VTEX: dry-run por padrão, nada é chamado
+npm run cli -- import --target vtex --ir demo-output-faststore/store-ir-v1.json
+
+# Execução contra o transporte mock (teste/demo, sem rede)
+npm run cli -- import --target vtex --ir demo-output-faststore/store-ir-v1.json --state demo-output-faststore/vtex/import-state.json --report demo-output-faststore/vtex/relatorio-importacao.md --execute --mock
+
+# Execução real: credenciais só de variáveis de ambiente, nunca de arquivo
+VTEX_ACCOUNT=minha-loja VTEX_APP_KEY=... VTEX_APP_TOKEN=... \
+  npm run cli -- import --target vtex --ir demo-output-faststore/store-ir-v1.json --state estado-vtex.json --execute
+
+# Prova de que o FastStore gerado compila
+npm run verify:faststore
 
 # Outros destinos
 npm run cli -- analyze /caminho/do/projeto --target shopify --out saida-shopify
@@ -154,7 +184,8 @@ npm run serve
 ```
 
 A API expõe `GET /health` e `POST /analyze` com o caminho do projeto e o
-destino desejado.
+destino desejado; no destino `faststore`, o campo opcional `dumpPath` aponta
+para o dump MySQL local e a resposta traz a Store IR já com os dados.
 
 ## Arquitetura
 
@@ -164,14 +195,17 @@ src/
     sdk.ts          contrato de leitor: capacidades, evidência, confiança
     laravel.ts      rotas, models, migrations, regras como intenção
     blade.ts        páginas, seções, tokens, interações, SEO
+    mysql-dump.ts   dump MySQL: parser, mapeamento, máscaras de PII
     registry.ts     registro plugável de leitores
   store-ir-v1.ts    modelo intermediário e validação
   analyzer.ts       inventário da loja de origem
   classifier.ts     destino de cada item encontrado
   generators/
-    faststore.ts    páginas React, tema, CMS, redirects, plano VTEX
+    faststore.ts    páginas React, preview compilável, CMS, redirects, plano
     shopify.ts      CSV, redirects, seção Liquid
     vtex.ts         mapeamento de catálogo e app VTEX IO
+  importers/
+    vtex.ts         importador executável: mock, HTTP, estado retomável
   report.ts         relatório em português
   cli.ts · server.ts
 ```
@@ -192,8 +226,15 @@ leitores e frontend.
 - Integrações são identificadas por nome de configuração e dependência,
   sem capturar valor de credencial.
 - O relatório traz o nome do projeto, nunca o caminho absoluto da máquina.
-- Toda escrita planejada é idempotente, retomável e auditável pelo mapa de
-  IDs.
+- O dump é **parseado, nunca executado**, com limites de tamanho e linhas;
+  colunas de senha, hash e token são descartadas na leitura e os valores
+  nunca aparecem em IR, relatório ou artefato. E-mail e documento de cliente
+  são mascarados em relatório e log — o JSON da IR com dados contém esses
+  campos para a importação e deve ser tratado como arquivo sensível.
+- Credencial VTEX só entra por variável de ambiente: sem ela, a execução
+  real é recusada com explicação. Nada de chave em arquivo, estado ou log.
+- Toda escrita é idempotente, retomável e auditável pelo mapa de IDs e pelo
+  estado persistido da importação.
 
 ## Testes
 
@@ -203,9 +244,12 @@ npm test
 ```
 
 A suíte cobre o contrato de leitores, a leitura Laravel e Blade com
-evidência, a validação da Store IR, os geradores FastStore, Shopify e VTEX,
-redirects, idempotência do plano de importação, a API e a garantia de que
-segredo de `.env` não vaza. **18/18 testes verdes.**
+evidência, a validação da Store IR, o parser de dump com escapes e limites,
+o mapeamento ambíguo virando pergunta, senha/hash fora de qualquer artefato,
+o importador idempotente e retomável contra o mock, a recusa de execução
+real sem credencial de ambiente, o FastStore gerado compilando e
+renderizando produto real, os geradores Shopify e VTEX, redirects, a API e
+a garantia de que segredo de `.env` não vaza. **30/30 testes verdes.**
 
 ## Licença
 
