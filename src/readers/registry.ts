@@ -8,8 +8,11 @@ import {
   type IrPage,
   type StoreIrV1,
 } from "../store-ir-v1";
+import { angularReader } from "./angular";
 import { bladeReader } from "./blade";
 import { laravelReader } from "./laravel";
+import { reactReader } from "./react";
+import { vueReader } from "./vue";
 import { ReaderRegistry, type ReaderContext } from "./sdk";
 
 /**
@@ -19,7 +22,12 @@ import { ReaderRegistry, type ReaderContext } from "./sdk";
  * com AST vai plugar depois, pelo mesmo contrato do sdk.ts.
  */
 export function defaultRegistry(): ReaderRegistry {
-  return new ReaderRegistry().register(laravelReader).register(bladeReader);
+  return new ReaderRegistry()
+    .register(laravelReader)
+    .register(bladeReader)
+    .register(reactReader)
+    .register(vueReader)
+    .register(angularReader);
 }
 
 const EMPTY_TOKENS: DesignTokens = {
@@ -97,12 +105,36 @@ export function buildStoreIrV1(
   const models = results.flatMap((r) => r.fragment.models ?? []);
   const tables = results.flatMap((r) => r.fragment.tables ?? []);
   const codeUnits = results.flatMap((r) => r.fragment.codeUnits ?? []);
-  const integrations = results.flatMap((r) => r.fragment.integrations ?? []);
+  const integrationsById = new Map<string, (typeof results)[number]["fragment"]["integrations"] extends Array<infer T> | undefined ? T : never>();
+  for (const integration of results.flatMap((r) => r.fragment.integrations ?? [])) {
+    const existing = integrationsById.get(integration.id);
+    if (!existing) {
+      integrationsById.set(integration.id, integration);
+    } else {
+      existing.evidence = [...existing.evidence, ...integration.evidence].slice(0, 5);
+      existing.configKeys = [...new Set([...existing.configKeys, ...integration.configKeys])];
+      existing.confidence = Math.max(existing.confidence, integration.confidence);
+    }
+  }
+  const integrations = [...integrationsById.values()];
   const rules = results.flatMap((r) => r.fragment.rules ?? []);
   const pages = results.flatMap((r) => r.fragment.pages ?? []);
   const sections = results.flatMap((r) => r.fragment.sections ?? []);
-  const tokens =
-    results.map((r) => r.fragment.tokens).find((t) => t !== undefined) ?? EMPTY_TOKENS;
+  const tokens: DesignTokens = { ...EMPTY_TOKENS, colors: {}, fonts: {}, radii: {}, spacing: {}, breakpoints: [], cssVariables: {}, evidence: [] };
+  for (const fragmentTokens of results.map((r) => r.fragment.tokens)) {
+    if (!fragmentTokens) continue;
+    for (const field of ["colors", "fonts", "radii", "spacing", "cssVariables"] as const) {
+      for (const [key, value] of Object.entries(fragmentTokens[field])) {
+        if (!(key in tokens[field])) tokens[field][key] = value;
+      }
+    }
+    for (const bp of fragmentTokens.breakpoints) {
+      if (!tokens.breakpoints.includes(bp)) tokens.breakpoints.push(bp);
+    }
+    tokens.evidence.push(...fragmentTokens.evidence);
+  }
+  tokens.breakpoints.sort((a, b) => a - b);
+  tokens.evidence = tokens.evidence.slice(0, 20);
   const questions: HumanQuestion[] = results.flatMap((r) => r.fragment.questions ?? []);
 
   // Liga página à rota: rota → controller@action → método que retorna view.

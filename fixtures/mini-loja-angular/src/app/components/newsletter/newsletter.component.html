@@ -1,0 +1,8 @@
+<section class="newsletter">
+  <h2>Receba as ofertas da semana</h2>
+  <p>Assine a newsletter da Mini Loja e receba cupons e lançamentos toda sexta-feira.</p>
+  <form (ngSubmit)="assinar()">
+    <input type="email" name="email" [(ngModel)]="email" placeholder="Seu melhor e-mail" required />
+    <button type="submit">Assinar newsletter</button>
+  </form>
+</section>

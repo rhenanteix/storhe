@@ -188,6 +188,15 @@ export interface IrSection {
   texts: string[];
   includes: string[];
   interactions: IrInteraction[];
+  /**
+   * Extensão compatível (leitores React): true quando o componente de origem
+   * já é React e pode ser reaproveitado/adaptado no FastStore em vez de
+   * recriado do zero a partir da especificação. Ausente = sem reaproveitamento
+   * direto (Blade/Vue/Angular regeneram a partir da especificação).
+   */
+  candidateReuse?: boolean;
+  /** Por que é (ou não) candidato a reaproveitamento, em pt-BR. */
+  reuseNote?: string;
   confidence: number;
   evidence: EvidenceRef[];
 }
@@ -195,7 +204,10 @@ export interface IrSection {
 export interface IrPage {
   id: string;
   type: PageType;
-  /** Nome da view Blade (home, produtos.index, paginas.sobre…). */
+  /**
+   * Identificador da página na origem: view Blade (produtos.index), rota
+   * Next/Nuxt (produtos/[slug]) ou componente Angular (ProdutoDetalhe).
+   */
   view: string;
   url?: string;
   routeName?: string;
@@ -204,6 +216,8 @@ export interface IrPage {
   metaDescription?: string;
   h1?: string;
   sectionIds: string[];
+  /** Eventos de analytics detectados na página (gtag/fbq/dataLayer/track). */
+  analyticsEvents?: string[];
   classification: ComponentClass;
   rationale: string;
   confidence: number;

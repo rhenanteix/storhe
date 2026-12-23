@@ -1,0 +1,33 @@
+<section class="galeria">
+  <h1>Mochila urbana</h1>
+  <img src="/assets/mochila-urbana.jpg" alt="Mochila urbana verde com compartimento para notebook" />
+  <p>Mochila urbana com compartimento acolchoado para notebook de até 15 polegadas.</p>
+</section>
+
+<section class="preco">
+  <h2>Preço e condições</h2>
+  <p class="valor">R$ 149,90 no Pix ou em até 3x sem juros no cartão de crédito.</p>
+  <p>Desconto progressivo da loja: 10% em compras acima de R$ 199.</p>
+  <label>
+    Tamanho
+    <select name="tamanho" aria-label="Selecionar tamanho">
+      <option value="unico">Único</option>
+    </select>
+  </label>
+  <button type="button" class="botao-comprar" (click)="comprar()">Comprar</button>
+</section>
+
+<section class="frete">
+  <h2>Calcular frete e prazo</h2>
+  <p>Frete grátis em compras acima de R$ 299; abaixo disso, calculamos pelo CEP.</p>
+  <form (ngSubmit)="calcularFrete()">
+    <input name="cep" formControlName="cep" [(ngModel)]="cep" placeholder="Digite seu CEP" />
+    <button type="submit">Calcular frete</button>
+  </form>
+</section>
+
+<section class="detalhes-produto">
+  <h2>Descrição completa</h2>
+  <p>Tecido resistente à água, alças reforçadas e bolso interno com zíper para documentos.</p>
+  <p>Garantia de 12 meses contra defeitos de fabricação, com troca facilitada.</p>
+</section>

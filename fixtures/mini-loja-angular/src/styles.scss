@@ -1,0 +1,29 @@
+// Tokens visuais da Mini Loja (fixture fictícia).
+$cor-primaria: #14532d;
+$cor-secundaria: #f59e0b;
+$cor-fundo: #fffaf0;
+$cor-texto: #1f2937;
+$fonte-principal: "Inter", Arial, sans-serif;
+$raio-borda: 12px;
+$espacamento-secao: 48px;
+
+body {
+  background: $cor-fundo;
+  color: $cor-texto;
+  font-family: "Inter", Arial, sans-serif;
+  margin: 0;
+}
+
+.botao-comprar {
+  background: $cor-secundaria;
+  border-radius: $raio-borda;
+  padding: 12px 24px;
+}
+
+@media (min-width: 640px) {
+  .grade-produtos { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (min-width: 1024px) {
+  .grade-produtos { grid-template-columns: repeat(4, 1fr); }
+}

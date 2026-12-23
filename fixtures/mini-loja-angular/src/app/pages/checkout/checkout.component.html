@@ -1,0 +1,32 @@
+<section class="checkout-form">
+  <h1>Finalizar compra</h1>
+  <p>Confira seus dados para concluir o pedido na Mini Loja com segurança.</p>
+  <form [formGroup]="formulario" (ngSubmit)="finalizarCompra()">
+    <label>
+      Nome completo
+      <input type="text" formControlName="nome" placeholder="Seu nome completo" required />
+    </label>
+    <label>
+      E-mail
+      <input type="email" formControlName="email" placeholder="voce@exemplo.com.br" required />
+    </label>
+    <label>
+      CEP
+      <input type="text" formControlName="cep" placeholder="00000-000" required />
+    </label>
+    <label>
+      Endereço
+      <input type="text" formControlName="endereco" placeholder="Rua, avenida..." required />
+    </label>
+    <label>
+      Número
+      <input type="text" formControlName="numero" placeholder="123" required />
+    </label>
+    <button type="submit">Finalizar compra</button>
+  </form>
+</section>
+
+<section class="resumo-pedido">
+  <h2>Resumo do pedido</h2>
+  <p>Subtotal acima de R$ 299 tem frete grátis; acima de R$ 199, desconto de 10% aplicado.</p>
+</section>

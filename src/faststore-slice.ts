@@ -36,7 +36,8 @@ export interface FastStoreSliceResult {
 }
 
 /**
- * Fatia vertical Laravel + Blade → VTEX/FastStore:
+ * Fatia vertical → VTEX/FastStore (backend Laravel e/ou vitrine Blade,
+ * React/Next, Vue/Nuxt ou Angular):
  * scanner seguro → leitores plugáveis (SDK) → [dump MySQL opcional] →
  * Store IR v1 validada → gerador FastStore + plano VTEX + paridade.
  * Sem worker PHP ainda (contrato pronto para ele). A importação executável

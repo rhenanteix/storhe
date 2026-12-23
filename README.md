@@ -12,7 +12,7 @@
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-6d28d9">
   <img alt="Node 20 ou superior" src="https://img.shields.io/badge/Node-%E2%89%A520-1e1b4b">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-2563eb">
-  <img alt="30 testes" src="https://img.shields.io/badge/testes-30%2F30-0f766e">
+  <img alt="40 testes" src="https://img.shields.io/badge/testes-40%2F40-0f766e">
 </p>
 
 A Sto**rhe** é um **motor de migração de ecommerce**. Ela lê uma loja sob
@@ -103,7 +103,8 @@ nascer errado.
 
 ## O que ela entrega
 
-Rodando sobre um projeto Laravel com vitrine Blade, a Sto**rhe** produz:
+Rodando sobre um projeto Laravel com vitrine Blade — ou com vitrine
+React/Next, Vue/Nuxt ou Angular — a Sto**rhe** produz:
 
 - **Diagnóstico completo** da loja: stack, rotas, models, tabelas, regras,
   integrações, páginas e seções — cada item com evidência e confiança.
@@ -132,6 +133,16 @@ Rodando sobre um projeto Laravel com vitrine Blade, a Sto**rhe** produz:
   FastStore oficial com conta VTEX — essa prova é a homologação.
 - **Artefatos Shopify e VTEX IO**: CSV de produtos e redirects, seção Liquid,
   mapeamento de catálogo, manifest de app e interfaces de storefront.
+- **Vitrine lida em quatro tecnologias**: Blade, React/Next (app e pages
+  router, React Router), Vue/Nuxt (pages, SFCs, vue-router) e Angular
+  (rotas, componentes, serviços) devolvem a mesma especificação de
+  experiência para a Store IR — páginas classificadas, seções com motivo,
+  conteúdo, interações, tokens, SEO, integrações e eventos de analytics.
+  Componente React é marcado como candidato a reaproveitamento no
+  FastStore, porque a origem já fala a língua do destino; Vue e Angular
+  regeneram a vitrine a partir da especificação. A leitura é heurística
+  textual determinística em TypeScript, sem AST completo e ainda sem
+  validação em loja real de cada framework.
 - **Relatório de paridade**: o que conferir antes da virada, divergências
   conhecidas e perguntas pendentes. Migração boa não promete zero erro;
   ela **prova paridade antes de virar a chave**.
@@ -143,7 +154,10 @@ humano, exatamente onde a loja guarda uma decisão que código nenhum deveria
 tomar sozinho. Com o dump de exemplo, entram 3 categorias, 6 produtos,
 8 SKUs, 3 clientes, 4 pedidos com 7 itens e 2 cupons; a importação contra o
 transporte mock cria 42 registros e a segunda rodada atualiza os mesmos 42,
-sem duplicar nenhum.
+sem duplicar nenhum. Nas lojas de exemplo Next, Nuxt e Angular que também
+acompanham o repositório, a mesma leitura encontra, respectivamente, 5
+páginas e 27 seções, 5 páginas e 26 seções e 7 páginas e 31 seções — e o
+FastStore gerado a partir das três origens compila.
 
 ## Uso
 
@@ -156,7 +170,9 @@ npm run demo
 
 A demo analisa a loja Laravel de exemplo, gera as saídas para Shopify, VTEX
 e FastStore com o dump de exemplo, executa a importação contra o transporte
-mock e prova que o FastStore gerado compila.
+mock e prova que o FastStore gerado compila. `npm run demo:frontends` faz o
+mesmo caminho de vitrine para as lojas de exemplo Next, Nuxt e Angular e
+prova que o FastStore gerado das três origens compila.
 
 ```bash
 # Fatia completa Laravel + Blade → FastStore, com dados reais do dump
@@ -195,6 +211,10 @@ src/
     sdk.ts          contrato de leitor: capacidades, evidência, confiança
     laravel.ts      rotas, models, migrations, regras como intenção
     blade.ts        páginas, seções, tokens, interações, SEO
+    react.ts        React/Next: app/pages router, componentes reaproveitáveis
+    vue.ts          Vue/Nuxt: pages, SFCs, vue-router
+    angular.ts      Angular: rotas, componentes, serviços
+    frontend-shared.ts  especificação de experiência compartilhada
     mysql-dump.ts   dump MySQL: parser, mapeamento, máscaras de PII
     registry.ts     registro plugável de leitores
   store-ir-v1.ts    modelo intermediário e validação
@@ -243,13 +263,14 @@ npm run typecheck
 npm test
 ```
 
-A suíte cobre o contrato de leitores, a leitura Laravel e Blade com
-evidência, a validação da Store IR, o parser de dump com escapes e limites,
+A suíte cobre o contrato de leitores, a leitura Laravel, Blade, React/Next,
+Vue/Nuxt e Angular com evidência, ambiguidade virando pergunta e segredo de
+`.env` fora de IR e artefatos nas três origens novas, a validação da Store IR, o parser de dump com escapes e limites,
 o mapeamento ambíguo virando pergunta, senha/hash fora de qualquer artefato,
 o importador idempotente e retomável contra o mock, a recusa de execução
 real sem credencial de ambiente, o FastStore gerado compilando e
 renderizando produto real, os geradores Shopify e VTEX, redirects, a API e
-a garantia de que segredo de `.env` não vaza. **30/30 testes verdes.**
+a garantia de que segredo de `.env` não vaza. **40/40 testes verdes.**
 
 ## Licença
 

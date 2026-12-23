@@ -1,0 +1,36 @@
+<section class="cabecalho-catalogo">
+  <h1>Produtos</h1>
+  <p>Catálogo completo da Mini Loja, com frete grátis acima de R$ 299.</p>
+</section>
+
+<aside class="filtros">
+  <h2>Filtrar produtos</h2>
+  <form method="GET" action="/produtos">
+    <label>
+      Categoria
+      <select name="categoria" aria-label="Filtrar por categoria">
+        <option value="">Todas as categorias</option>
+        <option value="mochilas">Mochilas</option>
+        <option value="garrafas">Garrafas</option>
+      </select>
+    </label>
+    <label>
+      Ordenar por
+      <select name="ordenar" aria-label="Ordenar produtos">
+        <option value="relevancia">Relevância</option>
+        <option value="menor-preco">Menor preço</option>
+        <option value="maior-preco">Maior preço</option>
+      </select>
+    </label>
+    <input type="search" name="q" placeholder="Buscar no catálogo" />
+    <button type="submit">Aplicar filtros</button>
+  </form>
+</aside>
+
+<section class="grade">
+  <h2>Catálogo</h2>
+  <div class="grade-produtos">
+    <app-product-card nome="Mochila urbana" preco="R$ 149,90"></app-product-card>
+    <app-product-card nome="Garrafa térmica" preco="R$ 79,90"></app-product-card>
+  </div>
+</section>

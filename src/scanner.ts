@@ -39,6 +39,8 @@ const READABLE_EXTENSIONS = [
   ".sql",
   ".css",
   ".scss",
+  // Templates Angular (templateUrl) e HTML de vitrine.
+  ".html",
 ];
 
 export interface ScannedFile {

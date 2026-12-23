@@ -17,7 +17,7 @@ test("SDK de leitores: registro plugável, capacidades por dimensão e duplicado
   const readers = registry.list();
   assert.deepEqual(
     readers.map((r) => r.id).sort(),
-    ["blade-css-ts", "laravel-ts"],
+    ["angular-ts", "blade-css-ts", "laravel-ts", "react-next-ts", "vue-nuxt-ts"],
   );
   const dimensions = new Set(readers.flatMap((r) => r.capabilities.map((c) => c.dimension)));
   assert.ok(dimensions.has("backend"));
